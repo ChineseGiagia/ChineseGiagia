@@ -2,3 +2,7 @@
 node_modules/
 .DS_Store
 *.log
+
+# 本机排障留下的权限备份 / 临时文件，不进仓库
+.acl-recovery/
+.dsh-write-test.txt

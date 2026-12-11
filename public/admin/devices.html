@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设备令牌 · Givera</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; padding:24px 14px 60px; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  background: radial-gradient(ellipse at bottom, #1b2a4e 0%, #0a0e1a 70%); color:#e8eef7; min-height:100vh; }
+.wrap { max-width: 820px; margin: 0 auto; }
+header { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; margin:0; }
+.btn { padding:9px 16px; border-radius:30px; border:none; cursor:pointer; font-size:14px;
+  font-family:inherit; text-decoration:none; display:inline-block; }
+.btn-primary { background: linear-gradient(135deg,#4fc3f7,#7c9cff); color:#0a0e1a; font-weight:bold; }
+.btn-ghost { background: transparent; color:#7c9cff; border:1px solid rgba(80,160,255,0.4); }
+.card { background: rgba(20,32,56,0.75); border:1px solid rgba(80,160,255,0.2);
+  border-radius: 14px; padding: 16px; margin-bottom:12px; }
+label.line { display:flex; gap:10px; align-items:center; font-size:14px; color:#b8c6dc; margin:8px 0; }
+input[type=text] { width:100%; padding:11px 12px; font-family:inherit; font-size:15px;
+  background: rgba(10,14,26,0.8); border:1px solid rgba(80,160,255,0.25);
+  border-radius:10px; color:#e8eef7; outline:none; margin-bottom:6px; }
+.tok { display:flex; justify-content:space-between; gap:10px; padding:10px 0;
+  border-bottom:1px solid rgba(80,160,255,0.1); font-size:14px; align-items:center; flex-wrap:wrap; }
+.tok:last-child { border-bottom:none; }
+.tok .nm { font-weight:600; }
+.tok .meta { color:#7a8ba8; font-size:12px; }
+.scope { font-size:12px; padding:2px 8px; border-radius:10px; background:rgba(80,160,255,0.15); color:#8fb8ff; margin-right:4px; }
+.mini { padding:6px 13px; font-size:13px; border-radius:20px; border:none; cursor:pointer; font-family:inherit; }
+.mini-del { background: rgba(255,80,80,0.12); color:#ff8f8f; border:1px solid rgba(255,80,80,0.3); }
+.secret { margin-top:10px; padding:12px; border-radius:10px; background: rgba(80,255,160,0.08);
+  border:1px dashed rgba(80,255,160,0.45); word-break:break-all; font-family: ui-monospace, Consolas, monospace; color:#8affa8; }
+.hint { font-size:12px; color:#66788f; margin-top:6px; }
+.msg { font-size:13px; color:#8affa8; min-height:18px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔑 设备令牌</h1>
+    <div>
+      <a class="btn btn-ghost" href="/admin/inventory">🔩 库存</a>
+      <a class="btn btn-ghost" href="/admin/">← 后台</a>
+    </div>
+  </header>
+
+  <div class="card">
+    <div style="font-size:15px;margin-bottom:10px">新建令牌</div>
+    <input type="text" id="tname" placeholder="用途，例如「家里电脑备份脚本」">
+    <label class="line"><input type="checkbox" id="s-backup" checked> 备份读取（导出全量数据）</label>
+    <label class="line"><input type="checkbox" id="s-feed"> 库存查看（开发板/只读屏）</label>
+    <label class="line"><input type="checkbox" id="s-stock"> 出入库写入（开发板上改数量）</label>
+    <div style="margin-top:12px">
+      <button class="btn btn-primary" id="create">创建</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div id="secretBox"></div>
+    <div class="hint">令牌只显示一次，请立刻复制保存。丢失只能吊销后重建。</div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:15px;margin-bottom:6px">已有令牌</div>
+    <div id="list"><div class="hint">加载中…</div></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SCOPE_LABEL = {
+  "backup:read": "备份读取",
+  "feed:read": "库存查看",
+  "stock:write": "出入库写入"
+};
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+
+async function api(url, opts) {
+  const res = await fetch(url, Object.assign({ credentials: "include", cache: "no-store" }, opts));
+  if (res.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+function fmt(ts) {
+  if (!ts) return "从未使用";
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function load() {
+  try {
+    const d = await api("/api/device-tokens");
+    const rows = d.tokens || [];
+    if (!rows.length) { $("list").innerHTML = '<div class="hint">还没有令牌</div>'; return; }
+    $("list").innerHTML = rows.map(t => `
+      <div class="tok">
+        <div>
+          <div class="nm">${esc(t.name)}${t.revoked ? "（已吊销）" : ""}</div>
+          <div class="meta">${String(t.scopes || "").split(",").filter(Boolean)
+            .map(s => `<span class="scope">${esc(SCOPE_LABEL[s] || s)}</span>`).join("")}
+            创建 ${fmt(t.created_at)} · 最近 ${fmt(t.last_used_at)}</div>
+        </div>
+        ${t.revoked ? "" : `<button class="mini mini-del" data-revoke="${t.id}">吊销</button>`}
+      </div>`).join("");
+  } catch (e) {
+    $("list").innerHTML = `<div class="hint">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+$("list").addEventListener("click", async (e) => {
+  const id = e.target.dataset.revoke;
+  if (!id) return;
+  if (!confirm("吊销后使用该令牌的设备会立刻失效，确定？")) return;
+  try { await api(`/api/device-tokens/${id}`, { method: "DELETE" }); load(); }
+  catch (err) { alert("失败：" + err.message); }
+});
+
+$("create").onclick = async () => {
+  const scopes = [];
+  if ($("s-backup").checked) scopes.push("backup:read");
+  if ($("s-feed").checked) scopes.push("feed:read");
+  if ($("s-stock").checked) scopes.push("stock:write");
+  if (!scopes.length) { $("msg").style.color = "#ff8f8f"; $("msg").textContent = "至少勾一个权限"; return; }
+  $("msg").style.color = "#7a8ba8";
+  $("msg").textContent = "创建中…";
+  try {
+    const d = await api("/api/device-tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("tname").value.trim() || "未命名设备", scopes })
+    });
+    $("msg").style.color = "#8affa8";
+    $("msg").textContent = "✓ 已创建，令牌只显示这一次：";
+    $("secretBox").innerHTML = `<div class="secret" id="secret">${esc(d.token)}</div>
+      <div style="margin-top:8px"><button class="btn btn-ghost" id="copy">复制</button></div>`;
+    $("copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(d.token); $("msg").textContent = "✓ 已复制"; }
+      catch { alert("复制失败，请手动选中复制"); }
+    };
+    $("tname").value = "";
+    load();
+  } catch (e) {
+    $("msg").style.color = "#ff8f8f";
+    $("msg").textContent = e.message;
+  }
+};
+
+load();
+</script>
+</body>
+</html>

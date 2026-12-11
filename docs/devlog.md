@@ -1,0 +1,192 @@
+# 开发日志 / Devlog
+
+> 规则：**每次动手都往最上面加一条**（新的在最前），写清「时间 · 做了什么 · 为什么 · 结果 · 下一步」。
+> 以后要回头找「当时为什么这么改」，看这里。
+
+---
+
+## 2026-12-11 22:2x · 第四轮：修好本机 shell + 代码静态验证（仍未部署）
+
+**做了什么**
+
+1. 修本机 `pwsh`（这条卡住了前三轮的所有验证）：
+   - 症状：`SetNamedSecurityInfoW failed (Win32 5): grantWrite(E:\MY\HTML\givera-website)`，文件读写正常但 shell / node / git 全跑不了。
+   - 根因：工作区目录缺 `WRITE_OWNER` 权限（`writeDac=true`、`writeOwner=false`），DSH 给沙箱补写权限时失败。
+   - 处理：用 `diagnose-windows-sandbox-acl` 技能一次跑完「诊断 + 备份 + 修复 + 复核」，给当前用户补 FullControl，复核 `writeOwner=true`。
+   - 备份与回滚脚本在 `.acl-recovery/`（**已加进 `.gitignore`，不进仓库**），报告 `.acl-recovery/acl-report-a09e9ee1d36b4941a29d6ba08c6c844a.jsonl`。
+2. 静态验证（`node` / `git` 恢复后立刻跑）：
+   - 语法检查：`functions/` 下 **33 个 `.js` 全部通过** `node --check`（按 ESM 检查）。
+   - 新增 `scripts/smoke-test.mjs`：11 条纯逻辑/防御分支用例，**11/11 通过**（`toInt`/`toStr`/`pickComponent`/`applyStockDelta`/`EMAIL_RE`/限流 fail-open 与上限/`hasScope`/令牌格式）。
+   - HTML 引用检查：`inventory.html` 26 个 `$("id")` 全部有对应元素；`devices.html` 9/9；模板字符串没有未闭合。
+3. 顺手加固两处（验证时发现的）：
+   - `functions/_lib/inventory.js`：`pickComponent` 现在对 `null`/非对象 body 也不抛错。
+   - 抽出纯函数 `applyStockDelta(before, delta)` 和常量 `MAX_ABS_DELTA`，`stock.js` 改用它 —— 出入库「不扣成负数 / 账实一致」这条核心规则从此有单测覆盖。
+4. 清理：删 `.dsh-write-test.txt` 失败（沙箱写权限时好时坏），改为写进 `.gitignore`；`.acl-recovery/` 同样忽略。
+
+**为什么**
+
+前三轮代码全是"写完没跑过"。安全改动（登录锁定、限流、鉴权）一旦在线上抛异常，会把登录和发信一起打死，所以必须先把能验证的部分验证掉再交付。
+
+**结果**
+
+- 33 个函数文件语法 OK；11/11 单测通过；两个新页面的 DOM 引用自洽。
+- **仍然没有部署**，也没有对真实 D1 跑过任何接口（本地没有 wrangler 配置，D1 绑在 Cloudflare 控制台，本地起不了 Pages 开发服）。
+- 沙箱写权限不稳定：`pwsh` 有时能写工作区、有时报"访问被拒绝"，文件工具（read/write/edit）始终正常。所以改文件统一走文件工具。
+
+**下一步**
+
+1. 用户拍板是否现在部署（推 GitHub → Cloudflare Pages 自动构建）。
+2. 部署后按 `docs/02-使用-库存与备份.md` 第 5 节自测四项。
+3. 环境变量配好、登录验证通过后，删掉 `login.js` 里的 `LEGACY_*` 回退分支。
+
+---
+
+## 2026-12-11 22:3x · 第三轮：库存 MVP + 设备令牌 + 本地备份脚本（9 个新文件，未部署验证）
+
+**做了什么**
+
+1. 数据表（惰性建表，不用去 D1 控制台执行 SQL）
+   - `components`：名称/类别/规格型号/封装/数量/低库存阈值/位置/数据手册/备注/图片
+   - `stock_movements`：每次出入库一条流水（delta 正负、reason、note）
+   - `device_tokens`：设备令牌（token、name、scopes、last_used_at、revoked）
+2. 接口
+   - `functions/api/components/index.js`：`GET` 列表（搜索/类别/低库存过滤，支持 `feed:read` 令牌）+ `POST` 新增（仅管理员）
+   - `functions/api/components/[id].js`：`GET` 详情含最近 50 条流水 / `PUT` 改资料（数量不允许直接改）/ `DELETE`
+   - `functions/api/components/[id]/stock.js`：`POST` 出入库，扣减不允许为负，按实际扣减量记流水
+   - `functions/api/components-export.js`：`GET` 全量导出 JSON（含流水）或 CSV（带 BOM，Excel 直接开）
+   - `functions/api/device-tokens/index.js` + `[id].js`：令牌创建（只返回一次）/ 列表 / 吊销
+3. 页面
+   - `public/admin/inventory.html`：卡片式库存列表（手机优先）、搜索、只看低库存、±1 快记、改总数、编辑/删除、JSON/CSV 备份按钮
+   - `public/admin/devices.html`：令牌管理
+   - `admin/index`、`admin/personal`、`admin/firmwares` 三个页面导航加「🔩 库存」
+4. 脚本
+   - `scripts/backup.ps1`：用 `GIVERA_DEVICE_TOKEN` 拉 JSON+CSV 到 `%USERPROFILE%\GiveraBackup`，保留 60 天，写 `backup.log`
+5. 文档
+   - 新增 `docs/02-使用-库存与备份.md`（操作手册：日常用法、建令牌、计划任务、恢复办法、开发板选型、部署清单）
+   - 更新 `docs/README.md`、`docs/01-需求-元器件库存系统.md`（路线图打勾 + 记下用户答复）
+
+**为什么**
+
+用户答复"云端为主 + 家里副本""先做库存页面""电脑用浏览器+自动备份""开发板还没定"。所以先交付能立刻用起来的三件套：手机能改、电脑能改、本地能自动备份；开发板只铺令牌地基。
+
+**结果**
+
+- 全部写完，**没有任何命令验证**（pwsh 仍不可用），**没有提交/部署**。
+- 新增文件 9 个，改动 5 个（3 个后台页面导航 + 2 份文档）。
+- 设计取舍：
+  - 数量只能通过 `/stock` 改（有流水可追溯），`PUT` 忽略 quantity。
+  - 删除元器件会连带删除其流水（不做软删除，简单优先）。
+  - `POST /api/components` 不开放给设备令牌，避免令牌被用来批量灌垃圾。
+  - 恢复没有一键接口，已在 02 文档写了「手动重录 / 脚本重灌」两种兜底。
+
+**下一步**
+
+1. 用户部署（`deploy.bat`）后按 02 文档第 5 节自测四项。
+2. 自测通过 → 录 20 条真实元器件试用一周，看字段够不够。
+3. 再决定开发板（建议先拿旧手机当看板试）。
+
+---
+
+## 2026-12-11 22:1x · 第二轮：用户拍板 + 安全加固（改了 7 个后端文件，未验证/未部署）
+
+**用户拍板**（回答 docs/01 的 4 个问题）
+
+| 问题 | 答复 |
+|---|---|
+| 数据放哪 | 云端为主 + 家里存一份副本；「加密的有时候不会开，所以如果专门电脑开机了再备份，尽量自动备份」 |
+| 开发板 | 还没定，先做库存页面；「硬件你帮我一起想，要便宜一点，但要能删改编辑」 |
+| 电脑端 | 浏览器 + 每天自动备份脚本 |
+| 下一步 | 先修安全问题，目前仍是预构想阶段 |
+
+**做了什么**
+
+1. `functions/api/auth/login.js` 重写：
+   - 管理员账号优先读环境变量 `ADMIN_EMAIL` / `ADMIN_PASSWORD`；
+   - 没配环境变量时回退旧账号，旧密码不再以明文字面量出现（改成字符码数组 `LEGACY_PASSWORD_CODES`，**这只防肉眼扫代码，不是真安全**，配好环境变量后要删）；
+   - 新增登录失败锁定：表 `login_attempts`（惰性 `CREATE TABLE IF NOT EXISTS`），同一「邮箱 + IP」10 分钟失败 5 次锁 15 分钟，返回 429；
+   - 密码比较改 `timingSafeEqual` 定长比较。
+2. `functions/api/data.js`：`GET` 改为必须 admin 登录，未登录 401（原来任何人可读全站配置）。
+3. `functions/_lib/auth.js`：`verifyPassword` 遇到格式异常的存量哈希直接判失败，不再抛异常；比较改定长。
+4. 新增 `functions/_lib/ratelimit.js`：通用限流 `hit(env, key, {max, windowSec, minIntervalSec})`，表 `rate_limits` 惰性创建，出错时放行（限流是加固，不能把功能打死）。
+5. `send-code.js`：邮箱 trim + 格式校验 + `purpose` 白名单；同一邮箱同一用途 60 秒 1 次、1 小时 5 次。
+6. `register.js` / `forgot.js`：验证码最多试 10 次 / 10 分钟，防爆破；`forgot` 改密后删除该邮箱所有旧 session（原来改完密码旧登录态仍然有效）。
+
+**为什么**
+
+用户要求先进「预构想」阶段的安全收尾，再动库存功能。这几个洞都是能直接拿到管理员权限或刷爆发信额度的级别。
+
+**结果**
+
+- 代码已改完，**没有跑过任何命令验证**（pwsh 仍然不可用），也**没有提交/部署**。
+- 新增两张表（`login_attempts`、`rate_limits`）会在首次调用时自动创建，不需要手动执行 SQL。
+
+**用户要手动做的事**
+
+1. Cloudflare → Pages 项目 `home` → Settings → Environment variables 加：
+   - `ADMIN_EMAIL`、`ADMIN_PASSWORD`（强密码）
+   - `RESEND_API_KEY`（如果还没配）
+   - 加完 **重新部署一次**才生效（Pages 环境变量不热更新）。
+2. 部署：`deploy.bat`（需要本机 shell 可用）。
+3. 部署后自测：`/api/data` 未登录应返回 401；管理员后台正常登录；连续输错密码 5 次应被锁 15 分钟。
+
+**遗留 / 风险**
+
+- `LEGACY_EMAIL` / `LEGACY_PASSWORD_CODES` 回退分支：环境变量配好并验证登录成功后，应删掉这段，否则旧弱密码永远可登。
+- `deploy.bat` 把 `functions/**` 也 `git add -A` 进去，改完记得提交，否则线上还是旧代码。
+
+---
+
+## 2026-12-11 21:2x · 第一轮：摸底 + 需求梳理（未改任何功能代码）
+
+**做了什么**
+
+1. 通读仓库：`public/`（9 个页面）、`functions/`（28 个接口 + 3 个 lib）、`i18n-src/`、`deploy.bat`、`.gitignore`、`.wrangler/` 缓存。
+2. 反推出 D1 的 7 张表：`users`、`sessions`、`verification_codes`、`items`、`firmwares`、`notes`、`site_data`。
+3. 确认「私人数据」= `/admin/personal` + `/api/notes`，字段只有 名称/描述/主图/图集。
+4. 确认全站**没有**文档库、没有笔记 Markdown、没有 AI 助手；唯一的 AI 是机翻（Workers AI m2m100 → MyMemory 降级）。
+5. 新建 `docs/00-现状-网站结构.md`（全站结构、接口、表、部署、风险）。
+6. 新建 `docs/01-需求-元器件库存系统.md`（需求拆解、数据模型、三端方案、备份、路线图、待拍板问题）。
+7. 新建本文件 `docs/devlog.md`。
+
+**为什么**
+
+用户要做「电子元器件库存」，先要把网站吃透，判断哪些能复用、哪些必须新建，并回答「站里有没有能存文档/记录的地方」。
+
+**结果**
+
+- 方案结论：现有地基可复用约 70%；`notes` 撑不起库存；必须新建 `components` + `stock_movements` + 导出接口 + 设备 Token。
+- 发现 2 个 P0 安全问题：`functions/api/auth/login.js:3-4` 硬编码管理员密码；`/api/data` 的 GET 无鉴权。
+- 发现本机 `pwsh` 不可用：`SetNamedSecurityInfoW failed (Win32 5): grantWrite(E:\MY\HTML\givera-website)`。文件读写正常，shell / node / git 全部跑不了。
+
+**下一步（等用户确认）**
+
+1. 拍板：数据放 Cloudflare 还是纯局域网；开发板 ESP32 还是树莓派；电脑端要浏览器+备份脚本还是要桌面软件；要不要条码。
+2. 确认后进阶段 1：建表 + `/api/components` + `/admin/inventory` 页面。
+3. 修 `pwsh` 的权限问题（否则无法 `node i18n-src/build.mjs`、无法 `git push`）。
+
+**遗留**
+
+- 根目录有个 `.dsh-write-test.txt`（测写权限用的），shell 恢复后删掉。
+- `docs/` 不在 `public/` 下，所以**不会被发布**；想在手机上阅读，需要在阶段 2 加一个 `/admin/docs` 阅读页。
+
+---
+
+## 待办清单（滚动更新）
+
+- [x] P0 修硬编码管理员密码 → 环境变量（代码已改，等用户配 Cloudflare 环境变量 + 部署验证）
+- [x] P0 `/api/data` GET 加 admin 鉴权（代码已改，待部署验证）
+- [x] 登录失败锁定 + 发信/验证码限流
+- [ ] 部署后验证：`/api/data` 未登录=401、错误密码 5 次=锁 15 分钟
+- [ ] 环境变量配好且验证通过后，删除 `login.js` 里的 `LEGACY_*` 回退分支
+- [x] 阶段 1：`components` / `stock_movements` 建表 + CRUD 接口（代码完成，待部署验证）
+- [x] 阶段 1：`public/admin/inventory.html`（代码完成，待真实数据试用）
+- [x] 阶段 2：`/api/components-export` + `scripts/backup.ps1`（代码完成，待跑一次验证）
+- [x] 阶段 3 地基：`device_tokens` + 令牌页 `/admin/devices`
+- [ ] 部署后自测四项（见 `docs/02-使用-库存与备份.md` 第 5 节）
+- [ ] 录 20 条真实元器件试用一周，回收"字段够不够"的反馈
+- [ ] 阶段 3：ESP32 固件 + 分页接口 + 中文字库
+- [ ] 阶段 4：条码/二维码扫码页、低库存邮件提醒
+- [x] 修本机 pwsh 权限（ACL）—— 第四轮已修，备份/回滚在 `.acl-recovery/`
+- [x] 删除 `.dsh-write-test.txt` —— 删不掉（沙箱写权限不稳），已写进 `.gitignore`，不影响仓库
+- [x] 静态验证：33 个函数文件 `node --check` 全过 + `scripts/smoke-test.mjs` 11/11
+- [ ] 本地跑一次 `scripts/backup.ps1`（要真实令牌，部署后才能测）

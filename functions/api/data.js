@@ -1,6 +1,10 @@
 import { getSessionUser, json } from "../_lib/auth.js";
 
-export async function onRequestGet({ env }) {
+// 站点配置只允许管理员读取（之前是公开的，会泄露 site_data 全表）
+export async function onRequestGet({ request, env }) {
+  const user = await getSessionUser(request, env);
+  if (!user || user.role !== "admin") return json({ error: "无权限" }, { status: 401 });
+
   const rows = await env.DB.prepare("SELECT key, value FROM site_data").all();
   const obj = {};
   rows.results.forEach(r => { obj[r.key] = r.value; });

@@ -1,0 +1,23 @@
+# docs —— 工程文档索引
+
+> 这里放**不对外发布**的工程文档（`public/` 之外，Cloudflare Pages 不会发布）。
+> 想在手机上查看，需要先做「文档库」页面（见 `devlog.md` 阶段 4）。
+
+| 文件 | 内容 |
+|---|---|
+| [00-现状-网站结构.md](./00-现状-网站结构.md) | 全站目录、页面权限、接口清单、表结构、环境变量、部署链路、已知问题 |
+| [01-需求-元器件库存系统.md](./01-需求-元器件库存系统.md) | 需求拆解、数据模型、手机/电脑/开发板三端方案、备份策略、路线图、已拍板决策 |
+| [02-使用-库存与备份.md](./02-使用-库存与备份.md) | **怎么操作**：库存页用法、设备令牌、Windows 自动备份、恢复办法、开发板选型、部署清单 |
+| [devlog.md](./devlog.md) | 逐次改动日志 + 滚动待办 |
+
+## 快速结论（2026-12-11 更新）
+
+- 网站 = Cloudflare Pages + Functions + D1 + GitHub 当文件仓库，纯 HTML/原生 JS。
+- 原有「私人数据」只是 notes（名称/描述/图片），撑不起库存；现已另建库存系统。
+- 已落地（代码写完，待部署验证）：
+  - `components` / `stock_movements` / `device_tokens` / `login_attempts` / `rate_limits` 五张表（全部惰性建表，无需手动 SQL）
+  - `/api/components`、`/api/components/<id>`、`/api/components/<id>/stock`、`/api/components-export`、`/api/device-tokens`
+  - `/admin/inventory`（手机可用）、`/admin/devices`（令牌管理）
+  - `scripts/backup.ps1` 本地日备份
+  - 安全：管理员密码改环境变量、`/api/data` 加鉴权、登录锁定、发信/验证码限流
+- 下一步：部署验证 → 录一批真实数据试一周 → 再决定开发板型号（建议先拿旧手机当看板试）。
