@@ -2,13 +2,11 @@ import { verifyPassword, json } from "../../_lib/auth.js";
 
 // ────────────────────────────────────────────────────────────────
 // 管理员账号
-//   优先读环境变量：ADMIN_EMAIL / ADMIN_PASSWORD（Cloudflare Pages → 设置 → 环境变量）
-//   未配置时才回退到下面的旧账号，仅用于平滑迁移。
-//   ⚠️ 配好环境变量后，请把 LEGACY_* 这段删掉（docs/devlog.md 里有记录）。
+//   只从环境变量读：ADMIN_EMAIL / ADMIN_PASSWORD
+//   （Cloudflare Pages → 项目 givera-pages → 设置 → 变量和密钥 → 生产）
+//   2026-12-11 起已删除写在代码里的旧账号兜底：旧密码彻底作废。
+//   忘密码的补救办法：去控制台改 ADMIN_PASSWORD 的值，再「重新部署」。
 // ────────────────────────────────────────────────────────────────
-const LEGACY_EMAIL = "Givera";
-// 旧密码的字符码（不是明文，但也只是"去掉明文"，不是真正的安全，尽快切环境变量）
-const LEGACY_PASSWORD_CODES = [42, 35, 50, 51, 49, 54, 53, 49, 97];
 
 // 登录失败限制：同一邮箱 + 同一 IP，10 分钟内失败 5 次，锁 15 分钟
 const MAX_FAILS = 5;
@@ -30,10 +28,6 @@ async function ensureAttemptTable(env) {
     // 建表失败不影响登录主流程
     console.error("login_attempts init failed:", e);
   }
-}
-
-function codesToStr(codes) {
-  return String.fromCharCode.apply(null, codes);
 }
 
 // 定长比较，避免按字符提前返回泄露信息
@@ -129,15 +123,13 @@ export async function onRequestPost({ request, env }) {
     "INSERT INTO sessions (token, role, email, expires_at) VALUES (?, ?, ?, ?)"
   ).bind(token, role, mail, expires).run();
 
-  // 1) 管理员：环境变量优先，旧账号兜底
+  // 1) 管理员：只认环境变量（ADMIN_EMAIL / ADMIN_PASSWORD）
   const envEmail = env.ADMIN_EMAIL ? String(env.ADMIN_EMAIL).trim() : "";
   const envPassword = env.ADMIN_PASSWORD ? String(env.ADMIN_PASSWORD) : "";
-  const isEnvAdmin = !!envEmail && !!envPassword && mail === envEmail
+  const isAdmin = !!envEmail && !!envPassword && mail === envEmail
     && timingSafeEqual(password, envPassword);
-  const isLegacyAdmin = mail === LEGACY_EMAIL
-    && timingSafeEqual(password, codesToStr(LEGACY_PASSWORD_CODES));
 
-  if (isEnvAdmin || isLegacyAdmin) {
+  if (isAdmin) {
     await clearFailures(env, key);
     await createSession("admin");
     return json({ success: true, redirect: "/admin/", role: "admin" },
