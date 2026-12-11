@@ -28,6 +28,16 @@
 
 - 语法检查通过：`functions/_lib/files.js`、`components/index.js`、`components/[id].js`、`components/[id]/files.js`、`components/[id]/files/[fileId].js`、`components-export.js`、`_lib/inventory.js`、`[id]/stock.js` 共 8 个文件 + 页面内联脚本 `node --check` 全部 OK。
 - 文档同步：`docs/00`（页面/接口/表/注意事项）、`docs/02`（第 1 节操作表 + 第 7 节附件 + 第 8 节延迟）、`docs/README`。
+- 推送 `78ca1bb` 后等构建（约 2 分钟）实测：
+
+| 请求 | 实测 |
+|---|---|
+| `GET /` | 200 ✅ |
+| `GET /api/components`（无令牌） | 401 ✅ |
+| `GET /api/components/1/files`（新路由，无令牌） | 401 `{"error":"无权限"}` ✅ 路由已上线（404 才是没部署） |
+| `GET /admin/inventory.html`（未登录） | 302 ✅ |
+
+（页面交互要管理员登录后自测：`+`/`−` 的「确定/取消」、上传照片后列表缩略图。）
 
 **下一步**
 
