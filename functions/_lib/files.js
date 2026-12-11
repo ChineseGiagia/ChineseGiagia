@@ -246,6 +246,7 @@ export const FILE_VARIANTS = ["orig", "thumb", "preview"];
  * opts.srcId：衍生版本指向的 orig 行 id
  */
 export async function saveFile(env, componentId, buf, name, mime, opts = {}) {
+  buf = toBytes(buf);
   const variant = FILE_VARIANTS.includes(opts.variant) ? opts.variant : "orig";
   const srcId = variant === "orig" ? null : (String(opts.srcId || "") || null);
   const id = fileId();
@@ -312,7 +313,19 @@ async function materialize(env, row) {
     return { buf, mime: row.mime, name: row.name, size: row.size || buf.byteLength };
   }
   if (!row.data) return null;
-  return { buf: row.data, mime: row.mime, name: row.name, size: row.size };
+  return { buf: toBytes(row.data), mime: row.mime, name: row.name, size: row.size };
+}
+
+/**
+ * D1 读出来的 BLOB 不保证是 ArrayBuffer：有时是「数字数组」（[137,80,78,71,…]）。
+ * 直接塞进 new Response() 会被当成字符串，图片就全坏了。这里统一转成 Uint8Array。
+ */
+function toBytes(v) {
+  if (!v) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return v;
+  if (Array.isArray(v)) return new Uint8Array(v);
+  return v;
 }
 
 /**

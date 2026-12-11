@@ -75,13 +75,14 @@ export async function onRequestGet({ request, env }) {
   });
 
   const sample = await safe("sample", () => env.DB.prepare(
-    "SELECT id, component_id, storage, mime, size, data FROM component_files " +
-    "WHERE variant = 'orig' ORDER BY created_at DESC LIMIT 1"
+    "SELECT id, component_id, storage, mime, size, data, created_at, typeof(data) AS dataSqlType, " +
+    "hex(substr(data,1,4)) AS head FROM component_files WHERE variant = 'orig' ORDER BY created_at DESC LIMIT 1"
   ).first());
 
   if (sample) {
     out.sample = {
       storage: sample.storage, mime: sample.mime, size: sample.size,
+      created_at: sample.created_at, dataSqlType: sample.dataSqlType, head: sample.head,
       dataType: sample.data
         ? Object.prototype.toString.call(sample.data) + " ctor=" + ((sample.data.constructor && sample.data.constructor.name) || "?")
         : "null",
@@ -105,6 +106,18 @@ export async function onRequestGet({ request, env }) {
       return { rows: rows.length, withThumb: rows.filter((r) => r.thumb_id).length };
     });
   }
+
+  // 站点内容表里图片字段的规模（判断用户看到的图到底存在哪）
+  out.content = await safe("content", async () => {
+    const s = await env.DB.prepare("SELECT key, LENGTH(value) AS len FROM site_data").all();
+    const i = await env.DB.prepare(
+      "SELECT id, LENGTH(COALESCE(image_url,'')) AS img, LENGTH(COALESCE(gallery,'')) AS gal FROM items"
+    ).all();
+    const n = await env.DB.prepare(
+      "SELECT id, LENGTH(COALESCE(image_url,'')) AS img, LENGTH(COALESCE(gallery,'')) AS gal FROM notes"
+    ).all();
+    return { site_data: s.results || [], items: i.results || [], notes: n.results || [] };
+  });
 
   out.errors = errors;
   return json(out);
