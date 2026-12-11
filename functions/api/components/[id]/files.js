@@ -40,6 +40,23 @@ export async function onRequestPost({ request, env, params }) {
   const mime = pickMime(url.searchParams.get("mime") || "", name);
   const limit = limitFor(env);
 
+  // 衍生图（thumb / preview）跟着原图走：必须指明 src=原图 id
+  const variant = (url.searchParams.get("variant") || "orig").trim();
+  const srcId = (url.searchParams.get("src") || "").trim();
+  if (variant !== "orig") {
+    if (variant !== "thumb" && variant !== "preview") {
+      return json({ error: "variant 只能是 orig / thumb / preview" }, { status: 400 });
+    }
+    if (!srcId) return json({ error: "缺少 src（原图 id）" }, { status: 400 });
+    const src = await env.DB.prepare(
+      "SELECT id FROM component_files WHERE id = ? AND component_id = ? AND variant = 'orig'"
+    ).bind(srcId, id).first();
+    if (!src) return json({ error: "原图不存在" }, { status: 404 });
+    if (!String(mime).startsWith("image/")) {
+      return json({ error: "缩略图只能是图片" }, { status: 415 });
+    }
+  }
+
   if (!mime) {
     return json({
       error: "不支持的文件类型（图片 jpg/png/webp/gif，文档 pdf/txt/csv/md/zip/json）"
@@ -66,7 +83,7 @@ export async function onRequestPost({ request, env, params }) {
   }
 
   try {
-    const file = await saveFile(env, id, buf, name, mime);
+    const file = await saveFile(env, id, buf, name, mime, { variant, srcId });
     return json({ success: true, file, limit });
   } catch (e) {
     return json({ error: e.message || "保存失败" }, { status: e.status || 500 });

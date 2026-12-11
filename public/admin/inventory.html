@@ -34,7 +34,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .card.dirty { border-color: rgba(255,212,121,0.55); }
 .card-main { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
 .left { display:flex; gap:11px; min-width:0; }
-.thumb { width:96px; height:96px; border-radius:12px; object-fit:cover; flex:none; cursor:zoom-in;
+.thumb { width:112px; height:112px; border-radius:12px; object-fit:cover; flex:none; cursor:zoom-in;
   background: rgba(80,160,255,0.1); border:1px solid rgba(80,160,255,0.25); }
 .name { font-size:16px; font-weight:600; color:#e8eef7; word-break:break-word; }
 .sub { color:#8fa4c4; font-size:13px; margin-top:4px; word-break:break-word; }
@@ -75,6 +75,25 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .file-name { font-size:14px; word-break:break-all; }
 .file-size { font-size:12px; color:#7a8ba8; margin-top:2px; }
 
+/* 图片 / 文件：正方形网格（2 列，图比原来的横条大一倍） */
+.file-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap:10px; margin-top:10px; }
+.file-cell { position:relative; aspect-ratio: 1 / 1; border-radius:14px; overflow:hidden;
+  background: rgba(80,160,255,0.08); border:1px solid rgba(80,160,255,0.2); }
+.file-cell > a { display:block; width:100%; height:100%; }
+.file-cell img { width:100%; height:100%; object-fit:cover; display:block; }
+.file-cell .fallback { width:100%; height:100%; display:flex; align-items:center;
+  justify-content:center; font-size:56px; }
+.file-cell .cap { position:absolute; left:0; right:0; bottom:0; padding:24px 9px 7px;
+  background:linear-gradient(transparent, rgba(6,10,20,0.86)); font-size:11px; line-height:1.35;
+  color:#dfe9f7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+.file-cell .x { position:absolute; top:6px; right:6px; width:27px; height:27px; border-radius:50%;
+  border:none; background:rgba(0,0,0,0.58); color:#ff9a9a; font-size:14px; line-height:1;
+  cursor:pointer; padding:0; }
+.file-cell .raw { position:absolute; top:6px; left:6px; padding:4px 9px; border-radius:10px;
+  background:rgba(0,0,0,0.58); color:#9fd0ff; font-size:11px; text-decoration:none; }
+.gen-thumbs { margin-top:10px; }
+
 .modal-mask { position: fixed; inset:0; background: rgba(0,0,0,0.72); display:none;
   align-items:flex-start; justify-content:center; z-index:100; padding: 12px; overflow-y:auto; }
 .modal-mask.show { display:flex; }
@@ -100,13 +119,14 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
   background: linear-gradient(135deg,#4fc3f7,#7c9cff); color:#0a0e1a; font-size:28px; border:none;
   box-shadow: 0 6px 24px rgba(80,160,255,0.45); cursor:pointer; z-index:50; }
 @media (max-width: 420px) { .grid2 { grid-template-columns: 1fr; } body { padding:14px 10px 90px; }
-  .qty { max-width:52%; } .thumb { width:78px; height:78px; } .file-thumb { width:92px; height:92px; } }
+  .qty { max-width:52%; } .thumb { width:92px; height:92px; } .file-thumb { width:92px; height:92px; }
+  .file-grid { gap:8px; } .file-cell .cap { font-size:10px; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>🔩 元器件库存<span class="ver">v11 · 2026-12-12</span></h1>
+    <h1>🔩 元器件库存<span class="ver">v12 · 2026-12-12</span></h1>
     <div class="toolbar">
       <a class="btn btn-ghost" href="/admin/">← 后台</a>
       <button class="btn btn-ghost" id="logout">退出</button>
@@ -197,7 +217,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
     <div class="field">
       <label>图片 / 技术文件（可选，可多选）</label>
       <input id="f-files" type="file" multiple accept="image/*,.pdf,.txt,.csv,.md,.zip,.json">
-      <div class="hint" id="f-files-hint">图片会自动压缩；小的存私有库，大的存 GitHub。建好后也能在卡片上继续补。</div>
+      <div class="hint" id="f-files-hint">图片会自动压缩，并生成列表缩略图；小的存私有库，大的存 GitHub。建好后也能在卡片上继续补。</div>
       <div id="picked" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
     </div>
 
@@ -299,9 +319,9 @@ function cardHtml(c) {
     c.location ? `<span class="tag">📍 ${esc(c.location)}</span>` : "",
     low ? `<span class="tag warn">需补货（阈值 ${c.min_quantity}）</span>` : ""
   ].join("");
-  const thumbUrl = c.cover_id ? `/api/components/${c.id}/files/${esc(c.cover_id)}` : "";
+  const thumbBase = c.cover_id ? `/api/components/${c.id}/files/${esc(c.cover_id)}` : "";
   const thumb = c.cover_id
-    ? `<img class="thumb" loading="lazy" src="${thumbUrl}" data-src="${thumbUrl}" title="点一下看大图" alt="">`
+    ? `<img class="thumb" loading="lazy" decoding="async" src="${thumbBase}?v=thumb" data-src="${thumbBase}" title="点一下看大图" alt="">`
     : "";
   const qtyInner = d === 0
     ? `<button class="qbtn" data-dec="${c.id}" title="用掉 1 个">−</button>
@@ -486,29 +506,73 @@ async function refreshFiles() {
     if (d.limit) fileLimit = d.limit;
     fileHint.textContent = limitHint();
     const files = d.files || [];
-    fileListEl.innerHTML = files.length ? files.map(f => {
-      const url = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
-      const thumb = isImage(f.mime)
-        ? `<img class="file-thumb" src="${url}" loading="lazy" decoding="async" title="点一下看原图" alt="">`
-        : `<div class="file-thumb">${f.mime === "application/pdf" ? "📄" : "🗂"}</div>`;
-      return `<div class="file-row">
-        ${thumb}
-        <div class="file-meta">
-          <div class="file-name">${esc(f.name)}</div>
-          <div class="file-size">${humanSize(f.size)} · ${esc(f.kind === "image" ? "图片" : "文件")}</div>
-        </div>
-        <a class="mini mini-edit" href="${url}" target="_blank" rel="noopener">打开</a>
-        <button class="mini mini-del" data-file-del="${esc(f.id)}">删除</button>
+    if (!files.length) {
+      fileListEl.innerHTML = `<div class="empty" style="padding:20px">还没有图片 / 文件</div>`;
+      return;
+    }
+    const missing = files.filter(f => isImage(f.mime) && !f.thumb_id);
+    const cells = files.map(f => {
+      const base = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
+      const img = isImage(f.mime);
+      const openUrl = img ? `${base}?v=preview` : base;
+      const media = img
+        ? `<a href="${openUrl}" target="_blank" rel="noopener" title="点开看大图：${esc(f.name)}">
+             <img src="${base}?v=thumb" loading="lazy" decoding="async" alt=""></a>`
+        : `<a class="fallback" href="${base}" target="_blank" rel="noopener"
+             title="点开：${esc(f.name)}">${f.mime === "application/pdf" ? "📄" : "🗂"}</a>`;
+      const raw = img && f.preview_id
+        ? `<a class="raw" href="${base}" target="_blank" rel="noopener" title="看未缩放的原图">原图</a>`
+        : "";
+      return `<div class="file-cell">
+        ${media}
+        ${raw}
+        <button class="x" data-file-del="${esc(f.id)}" title="删除">✕</button>
+        <div class="cap">${esc(f.name)} · ${humanSize(f.size)}</div>
       </div>`;
-    }).join("") : `<div class="empty" style="padding:20px">还没有图片 / 文件</div>`;
+    }).join("");
+    fileListEl.innerHTML = `<div class="file-grid">${cells}</div>` +
+      (missing.length
+        ? `<div class="gen-thumbs"><button class="mini mini-ok" id="genThumbs">
+             ⚡ 为 ${missing.length} 张旧图补缩略图（一次性，后台上传较快）</button></div>`
+        : "");
   } catch (e) {
     fileListEl.innerHTML = `<div class="empty" style="padding:20px">加载失败：${esc(e.message)}</div>`;
   }
 }
 
+/** 旧图片没有缩略图/预览图：在浏览器里现缩小、再传上去（一次性补数据） */
+async function backfillThumbs() {
+  const btn = $("genThumbs");
+  if (btn) btn.disabled = true;
+  try {
+    const d = await api(`/api/components/${fileCid}/files`);
+    const todo = (d.files || []).filter(f => isImage(f.mime) && !f.thumb_id);
+    let done = 0;
+    for (const f of todo) {
+      fileMsgEl.style.color = "#ffd479";
+      fileMsgEl.textContent = `补缩略图 ${done + 1}/${todo.length}：${f.name} …`;
+      try {
+        const base = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
+        const res = await fetch(base + "?raw=1", { credentials: "include" });
+        if (!res.ok) throw new Error("下载原图失败");
+        const blob = await res.blob();
+        await makeDerivatives(fileCid, f.id, blob, f.name);
+        done++;
+      } catch (err) {
+        fileMsgEl.style.color = "#ff8f8f";
+        fileMsgEl.textContent = `「${f.name}」补图失败：${err.message}`;
+        return;
+      }
+    }
+    fileMsgEl.style.color = "#8affa8";
+    fileMsgEl.textContent = `✓ 已为 ${done} 张图补好缩略图`;
+  } finally {
+    await refreshFiles();
+  }
+}
+
 fileListEl.addEventListener("click", async (e) => {
-  const img = e.target.closest("img.file-thumb");
-  if (img) { window.open(img.src, "_blank", "noopener"); return; }
+  if (e.target.closest("#genThumbs")) return backfillThumbs();
   const t = e.target.closest("button[data-file-del]");
   if (!t) return;
   const fid = t.dataset.fileDel;
@@ -567,7 +631,66 @@ async function uploadOne(file, cid) {
   const res = await fetch(url, { method: "POST", credentials: "include", body: blob });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  // 图片：顺手用同一个压缩结果生成缩略图 / 预览图（失败不影响原图，列表会回落到原图）
+  if (isImage(mime) && data.file) {
+    try { await makeDerivatives(target, data.file.id, blob, name); } catch (e) { /* 忽略 */ }
+  }
   return data;
+}
+
+/** 把一张图缩到指定尺寸/大小以内，返回 JPEG Blob（失败返回 null） */
+function makeSmall(blob, maxSide, maxKB) {
+  return new Promise((resolve) => {
+    const src = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        let scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        let out = null;
+        const goal = maxKB * 1024;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          for (let q = 0.82; q >= 0.42; q -= 0.1) {
+            out = await new Promise(r => canvas.toBlob(r, "image/jpeg", q));
+            if (out && out.size <= goal) break;
+          }
+          if (out && out.size <= goal) break;
+          scale *= 0.75;
+        }
+        resolve(out);
+      } catch (e) {
+        resolve(null);
+      } finally {
+        URL.revokeObjectURL(src);
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(src); resolve(null); };
+    img.src = src;
+  });
+}
+
+/** 为一张原图补生成缩略图（420px / ≤60KB）和预览图（1100px / ≤320KB） */
+async function makeDerivatives(cid, srcId, blob, name) {
+  const jobs = [
+    { variant: "thumb", maxSide: 420, maxKB: 60 },
+    { variant: "preview", maxSide: 1100, maxKB: 320 }
+  ];
+  for (const j of jobs) {
+    const small = await makeSmall(blob, j.maxSide, j.maxKB);
+    if (!small) continue;
+    const url = `/api/components/${cid}/files?name=${encodeURIComponent(name)}` +
+      `&mime=image/jpeg&variant=${j.variant}&src=${encodeURIComponent(srcId)}`;
+    try {
+      await fetch(url, { method: "POST", credentials: "include", body: small });
+    } catch (e) { /* 单张失败不影响其它 */ }
+  }
 }
 
 /** 浏览器端压缩：长边 ≤1400，JPEG 质量从 0.85 往下压，目标是 <900KB */
@@ -674,7 +797,7 @@ function openModal(item) {
   $("f-files").value = "";
   renderPicked();
   $("f-files-hint").textContent =
-    `图片会自动压缩；小的存私有库，大的存 GitHub（单文件上限 ${fileLimit.maxMB}MB）。建好后也能在卡片上继续补。`;
+    `图片会自动压缩并生成列表缩略图；小的存私有库，大的存 GitHub（单文件上限 ${fileLimit.maxMB}MB）。建好后也能在卡片上继续补。`;
 
   const mvs = (item && item.movements) || [];
   $("mvList").innerHTML = mvs.length

@@ -22,7 +22,8 @@ export async function onRequestGet({ request, env }) {
   const components = (await env.DB.prepare("SELECT * FROM components ORDER BY id").all()).results || [];
   const movements = (await env.DB.prepare("SELECT * FROM stock_movements ORDER BY id").all()).results || [];
   const files = (await env.DB.prepare(
-    "SELECT id, component_id, name, mime, size, kind, storage, created_at FROM component_files ORDER BY id"
+    "SELECT id, component_id, name, mime, size, kind, storage, created_at FROM component_files " +
+    "WHERE variant = 'orig' ORDER BY id"
   ).all()).results || [];
   const stamp = new Date().toISOString().slice(0, 10);
 

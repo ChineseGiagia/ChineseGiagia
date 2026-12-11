@@ -24,7 +24,12 @@ export async function onRequestGet({ request, env, params }) {
   const id = toInt(params.id, 0);
   if (!id) return json({ error: "ID 不合法" }, { status: 400 });
 
-  const file = await readFile(env, params.fileId, id);
+  // ?v=thumb|preview 取衍生图（没有就自动回落到原图）；?raw=1 强制原图
+  const url = new URL(request.url);
+  const want = (url.searchParams.get("v") || "").trim();
+  const variant = (want === "thumb" || want === "preview") ? want : "orig";
+
+  const file = await readFile(env, params.fileId, id, { variant });
   if (!file) return json({ error: "文件不存在" }, { status: 404 });
 
   const image = isImageMime(file.mime);
@@ -32,7 +37,10 @@ export async function onRequestGet({ request, env, params }) {
     "Content-Type": file.mime || "application/octet-stream",
     "Content-Length": String(file.size || (file.buf ? file.buf.byteLength : 0) || 0),
     "Content-Disposition": contentDisposition(file.name, image),
-    "Cache-Control": "private, max-age=3600",
+    // 缩略图内容不会变（换了原图就是新 id），可以缓存久一点，回看不用重下
+    "Cache-Control": variant === "thumb" || variant === "preview"
+      ? "private, max-age=604800"
+      : "private, max-age=3600",
     "X-Content-Type-Options": "nosniff"
   };
 

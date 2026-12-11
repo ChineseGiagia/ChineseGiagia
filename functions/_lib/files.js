@@ -13,7 +13,14 @@
 // 表：
 //   component_files(id TEXT PK, component_id INTEGER, name TEXT, mime TEXT,
 //                   size INTEGER, kind TEXT, storage TEXT, data BLOB,
-//                   url TEXT, asset_id TEXT, created_at INTEGER)
+//                   url TEXT, asset_id TEXT, variant TEXT, src_id TEXT,
+//                   created_at INTEGER)
+//
+// variant：同一张图可以有三种衍生版本（都存成独立行，便于分别读取）
+//   orig    原图（上传时压缩到 ≤1400px / ≤900KB）——点「原图」才用
+//   thumb   缩略图（≤420px，约 20~50KB）——列表 / 网格用，加载快
+//   preview 预览图（≤1100px，约 100~250KB）——点开大图用，比原图快 3~5 倍
+// src_id 指向所属 orig 行的 id；列表只返回 orig 行，并带 thumb_id / preview_id。
 
 import { toInt, nowSec } from "./inventory.js";
 
@@ -43,6 +50,8 @@ export function ensureFileSchema(env) {
           "data BLOB, " +
           "url TEXT, " +
           "asset_id TEXT, " +
+          "variant TEXT NOT NULL DEFAULT 'orig', " +
+          "src_id TEXT, " +
           "created_at INTEGER NOT NULL DEFAULT 0)"
         ),
         env.DB.prepare(
@@ -50,7 +59,7 @@ export function ensureFileSchema(env) {
         )
       ]);
       // 老库补列（已经有就报 duplicate column，忽略即可）
-      for (const col of ["url TEXT", "asset_id TEXT"]) {
+      for (const col of ["url TEXT", "asset_id TEXT", "variant TEXT NOT NULL DEFAULT 'orig'", "src_id TEXT"]) {
         try {
           await env.DB.prepare("ALTER TABLE component_files ADD COLUMN " + col).run();
         } catch (e) { /* 列已存在 */ }
@@ -229,8 +238,16 @@ async function ghDeleteAsset(env, assetId) {
 
 /* ─────────────── 增删查 ─────────────── */
 
-/** 存一个文件，返回写入数据库的那行数据（不含二进制） */
-export async function saveFile(env, componentId, buf, name, mime) {
+export const FILE_VARIANTS = ["orig", "thumb", "preview"];
+
+/**
+ * 存一个文件，返回写入数据库的那行数据（不含二进制）
+ * opts.variant：orig（默认）/ thumb / preview
+ * opts.srcId：衍生版本指向的 orig 行 id
+ */
+export async function saveFile(env, componentId, buf, name, mime, opts = {}) {
+  const variant = FILE_VARIANTS.includes(opts.variant) ? opts.variant : "orig";
+  const srcId = variant === "orig" ? null : (String(opts.srcId || "") || null);
   const id = fileId();
   const bytes = buf.byteLength;
   const kind = isImageMime(mime) ? "image" : "file";
@@ -249,46 +266,43 @@ export async function saveFile(env, componentId, buf, name, mime) {
     }
     const up = await ghUploadAsset(env, componentId, id, ext, buf, mime);
     await env.DB.prepare(
-      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, url, asset_id, created_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, 'github', NULL, ?, ?, ?)"
-    ).bind(id, componentId, name, mime, bytes, kind, up.url, up.assetId, nowSec()).run();
-    return { id, name, mime, size: bytes, kind, storage: "github", url: up.url };
+      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, url, asset_id, variant, src_id, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 'github', NULL, ?, ?, ?, ?, ?)"
+    ).bind(id, componentId, name, mime, bytes, kind, up.url, up.assetId, variant, srcId, nowSec()).run();
+    return { id, name, mime, size: bytes, kind, storage: "github", url: up.url, variant };
   }
 
   if (bucket) {
     await bucket.put(id, buf, { httpMetadata: { contentType: mime } });
     await env.DB.prepare(
-      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, created_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, 'r2', NULL, ?)"
-    ).bind(id, componentId, name, mime, bytes, kind, nowSec()).run();
-    return { id, name, mime, size: bytes, kind, storage: "r2" };
+      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, variant, src_id, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 'r2', NULL, ?, ?, ?)"
+    ).bind(id, componentId, name, mime, bytes, kind, variant, srcId, nowSec()).run();
+    return { id, name, mime, size: bytes, kind, storage: "r2", variant };
   }
 
   await env.DB.prepare(
-    "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, created_at) " +
-    "VALUES (?, ?, ?, ?, ?, ?, 'd1', ?, ?)"
-  ).bind(id, componentId, name, mime, bytes, kind, buf, nowSec()).run();
-  return { id, name, mime, size: bytes, kind, storage: "d1" };
+    "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, variant, src_id, created_at) " +
+    "VALUES (?, ?, ?, ?, ?, ?, 'd1', ?, ?, ?, ?)"
+  ).bind(id, componentId, name, mime, bytes, kind, buf, variant, srcId, nowSec()).run();
+  return { id, name, mime, size: bytes, kind, storage: "d1", variant };
 }
 
-/**
- * 读文件：
- *   - d1 / r2  → { buf, mime, name, size }（二进制直接给）
- *   - github   → { githubUrl, mime, name, size }（由路由去取 / 或重定向）
- * 找不到返回 null
- */
-export async function readFile(env, fileIdValue, componentId) {
-  const row = await env.DB.prepare(
-    "SELECT id, component_id, name, mime, size, storage, data, url FROM component_files " +
-    "WHERE id = ? AND component_id = ?"
-  ).bind(String(fileIdValue || ""), toInt(componentId, 0)).first();
-  if (!row) return null;
+const READ_COLS =
+  "id, component_id, name, mime, size, storage, data, url, variant, src_id";
 
+async function readRow(env, idValue, componentId) {
+  return await env.DB.prepare(
+    "SELECT " + READ_COLS + " FROM component_files WHERE id = ? AND component_id = ?"
+  ).bind(String(idValue || ""), toInt(componentId, 0)).first() || null;
+}
+
+/** 把一行记录变成可直接返回的内容 */
+async function materialize(env, row) {
   if (row.storage === "github") {
     if (!row.url) return null;
     return { githubUrl: row.url, mime: row.mime, name: row.name, size: row.size };
   }
-
   if (row.storage === "r2") {
     const bucket = r2Bucket(env);
     if (!bucket) return null;
@@ -297,25 +311,55 @@ export async function readFile(env, fileIdValue, componentId) {
     const buf = await obj.arrayBuffer();
     return { buf, mime: row.mime, name: row.name, size: row.size || buf.byteLength };
   }
-
   if (!row.data) return null;
   return { buf: row.data, mime: row.mime, name: row.name, size: row.size };
 }
 
-/** 删一个文件（数据库 + R2 对象 / GitHub 资产） */
+/**
+ * 读文件：
+ *   - d1 / r2  → { buf, mime, name, size }（二进制直接给）
+ *   - github   → { githubUrl, mime, name, size }（由路由去取 / 流式转发）
+ * 找不到返回 null
+ *
+ * opts.variant：想要哪种版本（thumb / preview / orig）。传了但衍生图不存在时，
+ * 自动回落到请求的这一行，保证老文件也能正常显示。
+ */
+export async function readFile(env, fileIdValue, componentId, opts = {}) {
+  const cid = toInt(componentId, 0);
+  let row = await readRow(env, fileIdValue, cid);
+  if (!row) return null;
+
+  const want = String(opts.variant || "").trim();
+  if (want && want !== "orig" && want !== row.variant) {
+    const rootId = row.variant === "orig" ? row.id : (row.src_id || row.id);
+    const alt = await env.DB.prepare(
+      "SELECT " + READ_COLS + " FROM component_files " +
+      "WHERE component_id = ? AND src_id = ? AND variant = ? LIMIT 1"
+    ).bind(cid, rootId, want).first();
+    if (alt) row = alt;
+  }
+  return await materialize(env, row);
+}
+
+/** 删一个文件（数据库 + R2 对象 / GitHub 资产）；删原图时连它的缩略图/预览图一起删 */
 export async function deleteFile(env, fileIdValue, componentId) {
+  const cid = toInt(componentId, 0);
   const row = await env.DB.prepare(
     "SELECT id, storage, asset_id FROM component_files WHERE id = ? AND component_id = ?"
-  ).bind(String(fileIdValue || ""), toInt(componentId, 0)).first();
+  ).bind(String(fileIdValue || ""), cid).first();
   if (!row) return false;
 
-  if (row.storage === "r2") {
-    const bucket = r2Bucket(env);
-    if (bucket) await bucket.delete(row.id).catch(() => {});
-  } else if (row.storage === "github") {
-    await ghDeleteAsset(env, row.asset_id).catch(() => {});
+  const kids = await env.DB.prepare(
+    "SELECT id, storage, asset_id FROM component_files WHERE component_id = ? AND src_id = ?"
+  ).bind(cid, row.id).all();
+  const bucket = r2Bucket(env);
+  for (const t of [row].concat(kids.results || [])) {
+    if (t.storage === "r2" && bucket) await bucket.delete(t.id).catch(() => {});
+    else if (t.storage === "github") await ghDeleteAsset(env, t.asset_id).catch(() => {});
   }
-  await env.DB.prepare("DELETE FROM component_files WHERE id = ?").bind(row.id).run();
+  await env.DB.prepare(
+    "DELETE FROM component_files WHERE component_id = ? AND (id = ? OR src_id = ?)"
+  ).bind(cid, row.id, row.id).run();
   return true;
 }
 
@@ -333,11 +377,18 @@ export async function deleteFilesOf(env, componentId) {
     .bind(toInt(componentId, 0)).run();
 }
 
-/** 列表用的元数据（不含二进制） */
+/** 列表用的元数据（不含二进制）；只列原图，并带上缩略图 / 预览图的 id */
 export async function listFiles(env, componentId) {
+  const cid = toInt(componentId, 0);
   const rows = await env.DB.prepare(
-    "SELECT id, name, mime, size, kind, storage, created_at FROM component_files " +
-    "WHERE component_id = ? ORDER BY created_at ASC, id ASC"
-  ).bind(toInt(componentId, 0)).all();
+    "SELECT f.id, f.name, f.mime, f.size, f.kind, f.storage, f.created_at, " +
+    "(SELECT g.id FROM component_files g " +
+    "  WHERE g.component_id = f.component_id AND g.src_id = f.id AND g.variant = 'thumb' LIMIT 1) AS thumb_id, " +
+    "(SELECT g.id FROM component_files g " +
+    "  WHERE g.component_id = f.component_id AND g.src_id = f.id AND g.variant = 'preview' LIMIT 1) AS preview_id " +
+    "FROM component_files f " +
+    "WHERE f.component_id = ? AND f.variant = 'orig' " +
+    "ORDER BY f.created_at ASC, f.id ASC"
+  ).bind(cid).all();
   return rows.results || [];
 }

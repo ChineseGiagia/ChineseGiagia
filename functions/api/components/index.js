@@ -32,9 +32,9 @@ export async function onRequestGet({ request, env }) {
 
   const sql =
     "SELECT c.*, " +
-    "(SELECT COUNT(*) FROM component_files f WHERE f.component_id = c.id) AS file_count, " +
+    "(SELECT COUNT(*) FROM component_files f WHERE f.component_id = c.id AND f.variant = 'orig') AS file_count, " +
     "(SELECT f.id FROM component_files f WHERE f.component_id = c.id " +
-    "  AND f.mime LIKE 'image/%' ORDER BY f.created_at ASC, f.id ASC LIMIT 1) AS cover_id " +
+    "  AND f.variant = 'orig' AND f.mime LIKE 'image/%' ORDER BY f.created_at ASC, f.id ASC LIMIT 1) AS cover_id " +
     "FROM components c" +
     (where.length ? " WHERE " + where.join(" AND ") : "") +
     " ORDER BY category ASC, name ASC, id ASC LIMIT ?";
