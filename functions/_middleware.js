@@ -32,5 +32,15 @@ export async function onRequest(context) {
   if (!user) return redirectToLogin(request);
   if (needsAdmin && user.role !== "admin") return redirectToLogin(request);
 
-  return next();
+  // 后台页面一律不缓存：否则改了页面，手机/电脑浏览器可能还显示旧版本
+  const res = await next();
+  const headers = new Headers(res.headers);
+  if ((headers.get("content-type") || "").includes("text/html")) {
+    headers.set("Cache-Control", "no-store, must-revalidate");
+  }
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers
+  });
 }
