@@ -302,7 +302,7 @@ async function readRow(env, idValue, componentId) {
 async function materialize(env, row) {
   if (row.storage === "github") {
     if (!row.url) return null;
-    return { githubUrl: row.url, mime: row.mime, name: row.name, size: row.size };
+    return { githubUrl: row.url, mime: row.mime, name: row.name, size: row.size, variant: row.variant };
   }
   if (row.storage === "r2") {
     const bucket = r2Bucket(env);
@@ -310,10 +310,10 @@ async function materialize(env, row) {
     const obj = await bucket.get(row.id);
     if (!obj) return null;
     const buf = await obj.arrayBuffer();
-    return { buf, mime: row.mime, name: row.name, size: row.size || buf.byteLength };
+    return { buf, mime: row.mime, name: row.name, size: row.size || buf.byteLength, variant: row.variant };
   }
   if (!row.data) return null;
-  return { buf: toBytes(row.data), mime: row.mime, name: row.name, size: row.size };
+  return { buf: toBytes(row.data), mime: row.mime, name: row.name, size: row.size, variant: row.variant };
 }
 
 /**

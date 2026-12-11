@@ -33,14 +33,21 @@ export async function onRequestGet({ request, env, params }) {
   if (!file) return json({ error: "文件不存在" }, { status: 404 });
 
   const image = isImageMime(file.mime);
+  // 实际返回的是哪一档：请求了 thumb 但这张图还没生成缩略图时，会回落到原图，
+  // 这种情况不能按缩略图缓存（否则补好缩略图后浏览器还在用旧的原图缓存）
+  const served = file.variant || "orig";
+  const askedDerivative = variant === "thumb" || variant === "preview";
+  const cacheControl = askedDerivative && served === "orig"
+    ? "no-store"
+    : (served === "thumb" || served === "preview"
+      ? "private, max-age=604800"
+      : "private, max-age=3600");
   const headers = {
     "Content-Type": file.mime || "application/octet-stream",
     "Content-Length": String(file.size || (file.buf ? file.buf.byteLength : 0) || 0),
     "Content-Disposition": contentDisposition(file.name, image),
     // 缩略图内容不会变（换了原图就是新 id），可以缓存久一点，回看不用重下
-    "Cache-Control": variant === "thumb" || variant === "preview"
-      ? "private, max-age=604800"
-      : "private, max-age=3600",
+    "Cache-Control": cacheControl,
     "X-Content-Type-Options": "nosniff"
   };
 

@@ -323,7 +323,7 @@ function cardHtml(c) {
   ].join("");
   const thumbBase = c.cover_id ? `/api/components/${c.id}/files/${esc(c.cover_id)}` : "";
   const thumb = c.cover_id
-    ? `<img class="thumb" loading="lazy" decoding="async" src="${thumbBase}?v=thumb" data-src="${thumbBase}" title="点一下看大图" alt="">`
+    ? `<img class="thumb" loading="lazy" decoding="async" src="${thumbBase}?v=thumb&c=2" data-src="${thumbBase}" title="点一下看大图" alt="">`
     : "";
   const qtyInner = d === 0
     ? `<button class="qbtn" data-dec="${c.id}" title="用掉 1 个">−</button>
@@ -516,10 +516,10 @@ async function refreshFiles() {
     const cells = files.map(f => {
       const base = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
       const img = isImage(f.mime);
-      const openUrl = img ? `${base}?v=preview` : base;
+      const openUrl = img ? `${base}?v=preview&c=2` : base;
       const media = img
         ? `<a href="${openUrl}" target="_blank" rel="noopener" title="点开看大图：${esc(f.name)}">
-             <img src="${base}?v=thumb" loading="lazy" decoding="async" alt=""></a>`
+             <img src="${base}?v=thumb&c=2" loading="lazy" decoding="async" alt=""></a>`
         : `<a class="fallback" href="${base}" target="_blank" rel="noopener"
              title="点开：${esc(f.name)}">${f.mime === "application/pdf" ? "📄" : "🗂"}</a>`;
       const raw = img && f.preview_id

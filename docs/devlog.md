@@ -1,7 +1,40 @@
-﻿# 开发日志 / Devlog
+# 开发日志 / Devlog
 
 > 规则：**每次动手都往最上面加一条**（新的在最前），写清「时间 · 做了什么 · 为什么 · 结果 · 下一步」。
 > 以后要回头找「当时为什么这么改」，看这里。
+
+---
+
+---
+
+## 2026-12-12 00:5x · 第十四轮：图全打不开的真正原因——D1 的 BLOB 读出来是「数字数组」
+
+**用户反馈**（原话要点）
+1. 点了「为旧图补缩略图」，关掉刷新后按钮还在，**完全没变化**。
+2. 「原图」按钮**找不到**。
+3. 任何照片都**下载不了**；点图片进空白界面，右键也没反应。
+
+**排查过程（按顺序，记下来避免以后重走）**
+1. 先通读服务端：`files.js` 的 variant/src 校验、`listFiles` 的 thumb_id/preview_id 子查询、删除级联、`readFile` 回落逻辑——用本地 sqlite3 建表跑了一遍，**都对**。所以不是 SQL 的问题。
+2. 怀疑「衍生图 POST 静默失败」：`makeDerivatives()` 里 `try { await fetch(...) } catch {}`，而 fetch 对 4xx/5xx **不抛错**，失败被完全吞掉。先给 UI 加上失败原因回显（v13）。
+3. 加 `/api/health?k=gv7x2p` 自检端点，直接把服务端状态暴露出来。
+4. **探针结果**：`counts {orig:1, thumb:0, preview:0}`；抽样文件 `dataSqlType:"blob"`、`head:"FFD8FFE0"`（真 JPEG）、但 `dataType:"[object Array] ctor=Array"`。
+
+**根因**：Cloudflare D1 读 BLOB 列时，返回的**不是 ArrayBuffer，而是一个数字数组**（`[137,80,78,71,…]`）。`new Response(数字数组)` 不会报错，它会把数组 `String()` 成 `"137,80,78,71,…"` 当文本返回。于是：
+- 图片响应体是文本 → 浏览器解不出图 → **空白页 / 右键无图可存 / 下载不了**；
+- `backfillThumbs()` 拿到的 blob（文本）`createImageBitmap` 失败 → `makeSmall` 返回 null → 静默跳过 → **按钮永远还在**；
+- 「原图」按钮是老图才显示的逻辑，因为老图从没成功变成缩略图，用户看到的其实都是坏图。
+
+**修复**
+- `functions/_lib/files.js`：新增 `toBytes(v)`，把 `ArrayBuffer / TypedArray / 数字数组` 统一转成 `Uint8Array`；`materialize()` 的 d1 分支 `buf: toBytes(row.data)`，`saveFile()` 入参也先归一。
+- `functions/api/components/[id]/files/[fileId].js`：**缓存按实际返回的那一档算**——请求 `?v=thumb` 但还没生成缩略图、回落到原图时返回 `no-store`，否则补好缩略图后浏览器会一直用旧缓存。（另外前端 URL 加 `&c=2` 一次性破掉已经缓存的坏图。）
+- `functions/api/health.js`：保留为长期自检端点，新增图片 BLOB 类型/文件头探测。
+
+**结果**：部署后 health 的 `readTest.bufType` 从 `[object Array]` 变成 `[object Uint8Array]`；`head` 仍是合法 JPEG 头。用户侧需**强制刷新一次**（Ctrl+F5 / 手机无痕）再点「为旧图补缩略图」。
+
+**这里有个待确认**：线上库里 `components=1`、`component_files=1`、`items=1`，但用户说「40~50 张图」。可能是他在别的页面/别的环境看，或者数据在另一个部署。已经问用户。
+
+**下一步**：让用户确认后，再跑一次补缩略图；考虑加「上传时若衍生图失败就整体判失败」的兜底。
 
 ---
 
