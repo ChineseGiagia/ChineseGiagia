@@ -5,6 +5,39 @@
 
 ---
 
+## 2026-12-11 22:3x · 第六轮：线上验证（域名 `givera.qzz.io`，安全项全部通过）
+
+**做了什么**
+
+用户给出真实域名 `https://givera.qzz.io`（不是 `home.pages.dev`）。用外部抓取（绕开本机 TLS 问题）实测：
+
+| 请求 | 期望 | 实测 |
+|---|---|---|
+| `GET /` | 200，首页正常 | **200**，标题「Givera嘉雅科技 - 官方网站」✅ |
+| `GET /api/data`（未登录） | 401 | **401 `{"error":"无权限"}`** ✅ 安全修复生效 |
+| `GET /admin/inventory.html`（未登录） | 302 → /login | **302 → `/login` 200 登录页** ✅ 中间件生效 |
+| `GET /api/components`（无令牌） | 401（404 说明新代码没上） | **401** ✅ 新路由已上线 |
+| `GET /api/components-export?format=json` | 401 | **401** ✅ |
+| `GET /api/device-tokens` | 401 | **401** ✅ |
+
+**为什么**
+
+推送只是「代码到了 GitHub」，要证明 Cloudflare 构建成功、Functions 真的生效、老页面没被安全改动打坏 —— 特别是 `/api/data` 加鉴权有把前台打挂的风险（实测站内没有任何页面调用它，所以安全）。
+
+**结果**
+
+- 四个新接口（components / components-export / device-tokens）+ 中间件 + 鉴权全部在线生效。
+- 首页、登录页正常，无回归。
+- **仍未验证**（需要管理员登录态）：`components`/`stock_movements`/`device_tokens` 三张表的自动建表、增删改、导出、令牌流程。
+
+**下一步**
+
+1. 用户用管理员账号登录，打开 `/admin/inventory` 加一条元器件（这一步会触发自动建表）。
+2. 打开 `/admin/devices` 建一个带 `backup:read` 的令牌，电脑上跑一次 `scripts/backup.ps1`。
+3. 配 Cloudflare 环境变量后重新部署，再删 `login.js` 的 `LEGACY_*`。
+
+---
+
 ## 2026-12-11 22:4x · 第五轮：提交并推送上线（Cloudflare 构建中，待人工确认域名与自测）
 
 **做了什么**
@@ -212,7 +245,8 @@
 - [x] 阶段 3 地基：`device_tokens` + 令牌页 `/admin/devices`
 - [ ] 部署后自测四项（见 `docs/02-使用-库存与备份.md` 第 5 节）
 - [x] 提交并推送 GitHub（`ff99d1b`，Cloudflare 自动构建）
-- [ ] 确认线上真实域名，再跑自测四项
+- [ ] 确认线上真实域名，再跑自测四项 → 域名 `givera.qzz.io` 已确认，安全项已验
+- [ ] 管理员登录后验：自动建表、增删改、令牌、备份脚本（改动数据库，留给用户做）
 - [ ] Cloudflare 环境变量 `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `RESEND_API_KEY` 配好并重新部署
 - [ ] 本机 git 提权问题（`.git` 缺低完整性标记，需管理员 `icacls`）—— 目前靠提权执行绕过
 - [ ] 录 20 条真实元器件试用一周，回收"字段够不够"的反馈
