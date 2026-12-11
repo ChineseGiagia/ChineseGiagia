@@ -5,6 +5,46 @@
 
 ---
 
+## 2026-12-12 00:2x · 第十一轮：添加弹窗可直接选图片/文件 + 附件上限提到 60MB（GitHub 大文件档）
+
+**用户要求**（原话要点）
+1. 「添加元器件」弹窗里也要能选图片/技术文件，别只能建完再点卡片；**两处都要**。
+2. 1.8MB 太小；按文档里那条「GitHub 能到 60MB」的方案放大。
+
+**存储分档（新增第三档）**
+
+| 大小 | 存放 | 上限 | 隐私 |
+|---|---|---|---|
+| ≤1.8MB | D1 BLOB | 1.8MB | 私有 |
+| 配了 R2 `BUCKET` | R2 | 50MB | 私有 |
+| 没 R2、配了 `GH_TOKEN` | GitHub Release 资产（自动建 `component-files` 发布） | **60MB** | ⚠ 仓库公开，原始资产链接外人可下 |
+
+判断顺序写在 `functions/_lib/files.js` 的 `saveFile()`：小文件永远先试私有 D1，超过 1.8MB 且没 R2 才落到 GitHub。
+
+**改了什么**
+
+1. `functions/_lib/files.js`（重写）
+   - 新增 `MAX_GITHUB_BYTES = 60MB`、`ghReady(env)`、`ghHeaders()`、`ghEnsureRelease()`（先 GET `releases/tags/component-files`，404 就 POST 建发布）、`ghUploadAsset()`（POST `uploads.github.com/.../releases/:id/assets?name=c<compId>-<fileId><ext>`，资产名用 ASCII 避免中文 URL 坑）、`ghDeleteAsset()`。
+   - `limitFor()` 返回 `{ mode: d1|r2|github, hasR2, hasGitHub, maxBytes, maxMB, privateMB }`，前端据此显示提示。
+   - `ensureFileSchema()` 建表补 `url` / `asset_id` 两列，老库用 `ALTER TABLE ... ADD COLUMN` 逐个 try/catch 补齐。
+   - `saveFile()` 分档落库；`readFile()` 对 github 档返回 `{ githubUrl }`；`deleteFile()` / `deleteFilesOf()` 会顺带删 GitHub 资产。
+2. `functions/api/components/[id]/files.js`：先看 `Content-Length` 超限就直接 413（不读内存），`saveFile` 抛错按 `e.status` 返回。
+3. `functions/api/components/[id]/files/[fileId].js`：github 档由服务端 `fetch` 回源再流式转发（`new Response(up.body)`），保持「文件名 / 内联预览 / 鉴权」与私有文件一致，不直接 302 到 GitHub。
+4. `public/admin/inventory.html`
+   - 弹窗最下面新增「图片 / 技术文件（可选，可多选）」，选中后显示列表（可单个「移除」）。
+   - `saveBtn`：保存元器件 → 拿 `d.id` → 逐个上传，`modalMsg` 显示「上传附件 2/3：xxx.pdf …」；某个失败时提示「元器件已保存，但…上传失败，可在卡片上补传」并保留弹窗。
+   - `uploadOne(file, cid)` 支持指定目标 id（弹窗用），卡片面板仍用 `fileCid`。
+   - 页面启动时用 `/api/components/1/files` 拉一次 `limit`（不存在的 id 也会返回 limit），据此显示上限；标题版本号 → **v10 · 2026-12-12**。
+   - 提示文案区分三档，github 档明确写「⚠ 链接可被外人下载」。
+
+**验证**：8 个 functions 文件 + 页面内联脚本 `node --check` 全过。
+
+**已知取舍**
+- GitHub 档的文件是公开的（仓库 public）→ 想要全私有就把 R2 绑上（`BUCKET`），代码会自动优先 R2。
+- 走 GitHub 的文件下载要经过本站中转（Worker 带宽），大文件首次打开会慢一点。
+
+---
+
 ## 2026-12-11 23:4x · 第十轮：用户手机上仍是旧页面 —— 排查 + 后台 HTML 禁用缓存
 
 **现象**：第九轮部署完成后，用户等了 5 分钟刷新 `/admin/inventory`，仍然**看不到**「图片/文件」按钮和「确定/取消」。

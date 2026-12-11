@@ -28,15 +28,25 @@ export async function onRequestGet({ request, env, params }) {
   if (!file) return json({ error: "文件不存在" }, { status: 404 });
 
   const image = isImageMime(file.mime);
-  return new Response(file.buf, {
-    headers: {
-      "Content-Type": file.mime || "application/octet-stream",
-      "Content-Length": String(file.size || file.buf.byteLength || 0),
-      "Content-Disposition": contentDisposition(file.name, image),
-      "Cache-Control": "private, max-age=3600",
-      "X-Content-Type-Options": "nosniff"
-    }
-  });
+  const headers = {
+    "Content-Type": file.mime || "application/octet-stream",
+    "Content-Length": String(file.size || (file.buf ? file.buf.byteLength : 0) || 0),
+    "Content-Disposition": contentDisposition(file.name, image),
+    "Cache-Control": "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff"
+  };
+
+  // 存在 GitHub Release 上的大文件：服务端取回来再转发，
+  // 这样文件名、内联预览、鉴权和私有文件表现一致（缺点是多一跳带宽）
+  if (file.githubUrl) {
+    const up = await fetch(file.githubUrl, {
+      headers: { "User-Agent": "givera-website" }
+    });
+    if (!up.ok) return json({ error: "远端文件读取失败" }, { status: 502 });
+    return new Response(up.body, { headers });
+  }
+
+  return new Response(file.buf, { headers });
 }
 
 // DELETE /api/components/:id/files/:fileId

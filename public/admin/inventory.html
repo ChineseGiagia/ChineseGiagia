@@ -104,7 +104,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 <body>
 <div class="wrap">
   <header>
-    <h1>🔩 元器件库存<span class="ver">v9 · 2026-12-11</span></h1>
+    <h1>🔩 元器件库存<span class="ver">v10 · 2026-12-12</span></h1>
     <div class="toolbar">
       <a class="btn btn-ghost" href="/admin/">← 后台</a>
       <button class="btn btn-ghost" id="logout">退出</button>
@@ -192,6 +192,13 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
       <textarea id="f-notes" placeholder="替代型号、购买渠道、注意事项…"></textarea>
     </div>
 
+    <div class="field">
+      <label>图片 / 技术文件（可选，可多选）</label>
+      <input id="f-files" type="file" multiple accept="image/*,.pdf,.txt,.csv,.md,.zip,.json">
+      <div class="hint" id="f-files-hint">图片会自动压缩；小的存私有库，大的存 GitHub。建好后也能在卡片上继续补。</div>
+      <div id="picked" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
+    </div>
+
     <div class="modal-actions">
       <button class="btn btn-ghost" id="cancelBtn">取消</button>
       <button class="btn btn-primary" id="saveBtn">保存</button>
@@ -216,7 +223,16 @@ let editing = null;
 let pending = {};        // 待确认的数量变化：id -> delta
 let confirmDel = null;   // 待确认删除：id
 let fileCid = null;      // 当前文件面板的元器件 id
-let fileLimit = { maxBytes: 1800000, maxMB: 1.8, hasR2: false };
+let fileLimit = { mode: "d1", maxBytes: 1800000, maxMB: 1.8, hasR2: false, hasGitHub: false };
+let limitLoaded = false;
+
+function limitHint() {
+  if (fileLimit.mode === "r2") return `单个文件上限 ${fileLimit.maxMB}MB（已配 R2，私有存储）`;
+  if (fileLimit.mode === "github") {
+    return `单个文件上限 ${fileLimit.maxMB}MB：≤1.8MB 存私有库，更大的存 GitHub（⚠ 链接可被外人下载）`;
+  }
+  return `单个文件上限 ${fileLimit.maxMB}MB（没配 R2 / GitHub，图片会自动压缩）`;
+}
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
@@ -260,6 +276,12 @@ async function load() {
     for (const k of Object.keys(pending)) if (!ids.has(parseInt(k, 10))) delete pending[k];
     if (confirmDel != null && !ids.has(confirmDel)) confirmDel = null;
     render();
+    if (!limitLoaded) {
+      limitLoaded = true;
+      api("/api/components/1/files")
+        .then(d => { if (d && d.limit) fileLimit = d.limit; })
+        .catch(() => {});
+    }
   } catch (e) {
     listEl.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
   }
@@ -446,9 +468,7 @@ async function openFiles(id) {
   const item = all.find(x => x.id === id);
   $("fileTitle").textContent = `图片 / 文件 · ${item ? item.name : ""}`;
   fileMsgEl.textContent = "";
-  fileHint.textContent = fileLimit.hasR2
-    ? `单个文件上限 ${fileLimit.maxMB}MB（已配 R2 对象存储）`
-    : `单个文件上限 ${fileLimit.maxMB}MB（没配 R2，图片会自动压缩；PDF 太大请先开 R2）`;
+  fileHint.textContent = limitHint();
   fileListEl.innerHTML = `<div class="empty" style="padding:20px">加载中…</div>`;
   fileSheet.classList.add("show");
   await refreshFiles();
@@ -459,9 +479,7 @@ async function refreshFiles() {
   try {
     const d = await api(`/api/components/${fileCid}/files`);
     if (d.limit) fileLimit = d.limit;
-    fileHint.textContent = fileLimit.hasR2
-      ? `单个文件上限 ${fileLimit.maxMB}MB（已配 R2 对象存储）`
-      : `单个文件上限 ${fileLimit.maxMB}MB（没配 R2，图片会自动压缩；PDF 太大请先开 R2）`;
+    fileHint.textContent = limitHint();
     const files = d.files || [];
     fileListEl.innerHTML = files.length ? files.map(f => {
       const url = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
@@ -515,7 +533,9 @@ fileInput.addEventListener("change", async () => {
   await load();
 });
 
-async function uploadOne(file) {
+async function uploadOne(file, cid) {
+  const target = cid || fileCid;
+  if (!target) throw new Error("没有目标元器件");
   let mime = file.type || mimeFromName(file.name);
   let blob = file;
   let name = file.name || "file";
@@ -535,7 +555,7 @@ async function uploadOne(file) {
     throw new Error(`太大（${humanSize(blob.size)}，上限 ${humanSize(maxBytes)}）`);
   }
 
-  const url = `/api/components/${fileCid}/files?name=${encodeURIComponent(name)}` +
+  const url = `/api/components/${target}/files?name=${encodeURIComponent(name)}` +
     `&mime=${encodeURIComponent(mime || "")}`;
   const res = await fetch(url, { method: "POST", credentials: "include", body: blob });
   const data = await res.json().catch(() => ({}));
@@ -587,6 +607,43 @@ fileSheet.addEventListener("click", (e) => {
   if (e.target === fileSheet) { fileSheet.classList.remove("show"); fileCid = null; }
 });
 
+/* ─────────────── 添加/编辑弹窗里选附件 ─────────────── */
+
+let modalFiles = [];   // 已选、等元器件保存后自动上传的文件
+
+function renderPicked() {
+  const box = $("picked");
+  if (!modalFiles.length) { box.innerHTML = ""; return; }
+  box.innerHTML = modalFiles.map((f, i) => {
+    const img = isImage(f.type || mimeFromName(f.name));
+    return `<div class="file-row" style="padding:6px 8px">
+      <div class="file-thumb" style="width:38px;height:38px;font-size:16px">${img ? "🖼" : "📄"}</div>
+      <div class="file-meta">
+        <div class="file-name">${esc(f.name)}</div>
+        <div class="file-size">${humanSize(f.size)}</div>
+      </div>
+      <button class="mini mini-del" type="button" data-pick-del="${i}">移除</button>
+    </div>`;
+  }).join("");
+}
+
+$("f-files").addEventListener("change", () => {
+  const picked = Array.from($("f-files").files || []);
+  $("f-files").value = "";
+  for (const f of picked) {
+    if (modalFiles.some(x => x.name === f.name && x.size === f.size)) continue;
+    modalFiles.push(f);
+  }
+  renderPicked();
+});
+
+$("picked").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-pick-del]");
+  if (!b) return;
+  modalFiles.splice(Number(b.dataset.pickDel), 1);
+  renderPicked();
+});
+
 /* ─────────────── 添加 / 编辑 ─────────────── */
 
 function openModal(item) {
@@ -605,6 +662,12 @@ function openModal(item) {
   $("f-minqty").value = item ? item.min_quantity : 0;
   $("f-datasheet").value = item ? item.datasheet_url || "" : "";
   $("f-notes").value = item ? item.notes || "" : "";
+
+  modalFiles = [];
+  $("f-files").value = "";
+  renderPicked();
+  $("f-files-hint").textContent =
+    `图片会自动压缩；小的存私有库，大的存 GitHub（单文件上限 ${fileLimit.maxMB}MB）。建好后也能在卡片上继续补。`;
 
   const mvs = (item && item.movements) || [];
   $("mvList").innerHTML = mvs.length
@@ -645,11 +708,33 @@ $("saveBtn").onclick = async () => {
   modalMsg.style.color = "#7a8ba8";
   modalMsg.textContent = "保存中…";
   try {
-    await api(id ? `/api/components/${id}` : "/api/components", {
+    const d = await api(id ? `/api/components/${id}` : "/api/components", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
+    const savedId = id || d.id;
+
+    // 弹窗里选的图片 / 文件：元器件建好之后自动往上传
+    if (modalFiles.length) {
+      if (!savedId) throw new Error("元器件保存成功，但没拿到 ID，附件请在卡片上补传");
+      for (let i = 0; i < modalFiles.length; i++) {
+        const f = modalFiles[i];
+        modalMsg.style.color = "#ffd479";
+        modalMsg.textContent = `上传附件 ${i + 1}/${modalFiles.length}：${f.name} …`;
+        try {
+          await uploadOne(f, savedId);
+        } catch (err) {
+          modalMsg.style.color = "#ff8f8f";
+          modalMsg.textContent =
+            `元器件已保存，但「${f.name}」上传失败：${err.message}。` +
+            `可以关掉窗口，在卡片上「图片/文件」里重新上传。`;
+          await load();
+          return;
+        }
+      }
+    }
+
     modalMsg.style.color = "#8affa8";
     modalMsg.textContent = "✓ 已保存";
     closeModal();

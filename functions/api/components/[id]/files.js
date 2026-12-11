@@ -38,7 +38,7 @@ export async function onRequestPost({ request, env, params }) {
   const url = new URL(request.url);
   const name = normalizeFileName(url.searchParams.get("name") || "");
   const mime = pickMime(url.searchParams.get("mime") || "", name);
-  const { maxBytes, maxMB, hasR2 } = limitFor(env);
+  const limit = limitFor(env);
 
   if (!mime) {
     return json({
@@ -46,19 +46,29 @@ export async function onRequestPost({ request, env, params }) {
     }, { status: 415 });
   }
 
+  // 先看声明的大小，太大就不必把请求体读进内存
+  const declared = Number(request.headers.get("Content-Length") || 0);
+  if (declared && declared > limit.maxBytes) {
+    return json({
+      error: `文件太大：${humanSize(declared)}，单个上限 ${limit.maxMB}MB` +
+        (limit.mode === "d1" ? "（还没配 GitHub 大文件通道或 R2）" : "")
+    }, { status: 413 });
+  }
+
   const buf = await request.arrayBuffer();
   const bytes = buf.byteLength;
   if (!bytes) return json({ error: "文件是空的" }, { status: 400 });
 
-  if (bytes > maxBytes) {
+  if (bytes > limit.maxBytes) {
     return json({
-      error: hasR2
-        ? `文件太大：${humanSize(bytes)}，单个上限 ${maxMB}MB`
-        : `文件太大：${humanSize(bytes)}。当前没配 R2 对象存储，单个文件上限 ${maxMB}MB。` +
-          `图片上传前会自动压缩；PDF 这类大文件请先开 R2（每个文件最多 50MB）。`
+      error: `文件太大：${humanSize(bytes)}，单个上限 ${limit.maxMB}MB`
     }, { status: 413 });
   }
 
-  const file = await saveFile(env, id, buf, name, mime);
-  return json({ success: true, file, limit: { maxBytes, maxMB, hasR2 } });
+  try {
+    const file = await saveFile(env, id, buf, name, mime);
+    return json({ success: true, file, limit });
+  } catch (e) {
+    return json({ error: e.message || "保存失败" }, { status: e.status || 500 });
+  }
 }

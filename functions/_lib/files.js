@@ -1,19 +1,29 @@
 // 元器件的图片 / 技术文档。
 //
-// 存储策略（自动选择，用户不用配置）：
-//   1) 配了 R2 绑定（环境变量面板里绑定一个桶，变量名 BUCKET）→ 大文件也能存，单个上限 50MB；
-//   2) 没配 R2 → 存进 D1 的 BLOB 字段，单个文件上限 1.8MB（D1 单行上限是 2MB）。
-// 前端上传前会把图片压缩到 100~300KB，所以「没配 R2」也能正常用图片；
-// 只有「几十兆的 PDF 手册」才需要 R2。
+// 按文件大小自动挑选存放位置（用户不用配置，能放哪放哪）：
+//   1) ≤1.8MB                → D1 的 BLOB（私有，必须登录 / 带设备令牌才能读）
+//   2) 绑了 R2（变量名 BUCKET） → R2 对象（私有，单文件 ≤50MB）
+//   3) 没绑 R2、但配了 GH_TOKEN/GH_OWNER/GH_REPO
+//                            → GitHub Release 资产（单文件 ≤60MB）
+//                              ⚠ 仓库是公开的，资产链接谁拿到都能下载；只是页面本身仍要登录。
+//
+// 前端上传图片前会先压缩到 <900KB，所以手机拍的照片基本都进 D1；
+// 只有「几十兆的 PDF 手册」才会落到 GitHub Releases（或 R2，如果你绑了）。
 //
 // 表：
 //   component_files(id TEXT PK, component_id INTEGER, name TEXT, mime TEXT,
-//                   size INTEGER, kind TEXT, storage TEXT, data BLOB, created_at INTEGER)
+//                   size INTEGER, kind TEXT, storage TEXT, data BLOB,
+//                   url TEXT, asset_id TEXT, created_at INTEGER)
 
 import { toInt, nowSec } from "./inventory.js";
 
-export const MAX_D1_BYTES = 1_800_000;        // D1 单行 2MB，留 200KB 余量
-export const MAX_R2_BYTES = 50 * 1024 * 1024; // R2 单文件上限（自己定的，别太大）
+export const MAX_D1_BYTES = 1_800_000;              // D1 单行 2MB，留 200KB 余量
+export const MAX_R2_BYTES = 50 * 1024 * 1024;       // R2 单文件上限（自己定的）
+export const MAX_GITHUB_BYTES = 60 * 1024 * 1024;   // GitHub Release 单资产上限
+
+const GH_TAG = "component-files";
+const GH_API = "https://api.github.com";
+const GH_UPLOAD = "https://uploads.github.com";
 
 let readyPromise = null;
 
@@ -31,12 +41,20 @@ export function ensureFileSchema(env) {
           "kind TEXT NOT NULL DEFAULT 'file', " +
           "storage TEXT NOT NULL DEFAULT 'd1', " +
           "data BLOB, " +
+          "url TEXT, " +
+          "asset_id TEXT, " +
           "created_at INTEGER NOT NULL DEFAULT 0)"
         ),
         env.DB.prepare(
           "CREATE INDEX IF NOT EXISTS idx_files_component ON component_files(component_id)"
         )
       ]);
+      // 老库补列（已经有就报 duplicate column，忽略即可）
+      for (const col of ["url TEXT", "asset_id TEXT"]) {
+        try {
+          await env.DB.prepare("ALTER TABLE component_files ADD COLUMN " + col).run();
+        } catch (e) { /* 列已存在 */ }
+      }
     })().catch((e) => {
       readyPromise = null;
       throw e;
@@ -51,13 +69,26 @@ export function r2Bucket(env) {
   return b && typeof b.put === "function" ? b : null;
 }
 
-/** 当前环境允许的单文件上限 */
+/** GitHub 大文件通道有没有配好 */
+export function ghReady(env) {
+  return !!(env && env.GH_TOKEN && env.GH_OWNER && env.GH_REPO);
+}
+
+/** 当前环境能接受的单文件上限 + 各通道说明（给前端显示） */
 export function limitFor(env) {
   const bucket = r2Bucket(env);
+  const gh = ghReady(env);
+  let maxBytes = MAX_D1_BYTES;
+  let mode = "d1";
+  if (bucket) { maxBytes = MAX_R2_BYTES; mode = "r2"; }
+  else if (gh) { maxBytes = MAX_GITHUB_BYTES; mode = "github"; }
   return {
+    mode,
     hasR2: !!bucket,
-    maxBytes: bucket ? MAX_R2_BYTES : MAX_D1_BYTES,
-    maxMB: bucket ? 50 : 1.8
+    hasGitHub: gh,
+    maxBytes,
+    maxMB: Math.round((maxBytes / 1024 / 1024) * 10) / 10,
+    privateMB: Math.round((Math.min(maxBytes, MAX_D1_BYTES) / 1024 / 1024) * 10) / 10
   };
 }
 
@@ -129,12 +160,100 @@ export function humanSize(n) {
   return (b / 1024 / 1024).toFixed(1) + " MB";
 }
 
+/* ─────────────── GitHub Releases 通道 ─────────────── */
+
+function ghHeaders(env, extra) {
+  return Object.assign({
+    Authorization: "Bearer " + env.GH_TOKEN,
+    "User-Agent": "givera-website",
+    Accept: "application/vnd.github+json"
+  }, extra || {});
+}
+
+/** 取（没有就建）专门放附件的 release，返回 release id */
+async function ghEnsureRelease(env) {
+  const base = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}`;
+  const found = await fetch(`${base}/releases/tags/${GH_TAG}`, { headers: ghHeaders(env) });
+  if (found.ok) return (await found.json()).id;
+  if (found.status !== 404) throw new Error(`GitHub 读取发布失败（HTTP ${found.status}）`);
+
+  const created = await fetch(`${base}/releases`, {
+    method: "POST",
+    headers: ghHeaders(env, { "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      tag_name: GH_TAG,
+      name: "元器件附件（自动）",
+      body: "库存里超过 1.8MB 的图片 / 技术文档自动存到这里。不要手动删这个发布。",
+      prerelease: true
+    })
+  });
+  if (!created.ok) throw new Error(`GitHub 创建发布失败（HTTP ${created.status}）`);
+  return (await created.json()).id;
+}
+
+/** 上传到 GitHub Release，返回 { url, assetId } */
+async function ghUploadAsset(env, componentId, fid, ext, buf, mime) {
+  const releaseId = await ghEnsureRelease(env);
+  // 资产名用 ASCII，避免中文/空格在 URL 里的坑；显示名存在数据库里
+  const assetName = `c${componentId}-${fid}${ext}`;
+  const res = await fetch(
+    `${GH_UPLOAD}/repos/${env.GH_OWNER}/${env.GH_REPO}/releases/${releaseId}/assets` +
+    `?name=${encodeURIComponent(assetName)}`,
+    {
+      method: "POST",
+      headers: ghHeaders(env, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(buf.byteLength)
+      }),
+      body: buf
+    }
+  );
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw new Error(`GitHub 上传失败（HTTP ${res.status}）${t ? "：" + t.slice(0, 120) : ""}`);
+  }
+  const data = await res.json();
+  return { url: data.browser_download_url, assetId: String(data.id) };
+}
+
+async function ghDeleteAsset(env, assetId) {
+  if (!ghReady(env) || !assetId) return;
+  const res = await fetch(
+    `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/releases/assets/${assetId}`,
+    { method: "DELETE", headers: ghHeaders(env) }
+  );
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`GitHub 删除附件失败（HTTP ${res.status}）`);
+  }
+}
+
+/* ─────────────── 增删查 ─────────────── */
+
 /** 存一个文件，返回写入数据库的那行数据（不含二进制） */
 export async function saveFile(env, componentId, buf, name, mime) {
   const id = fileId();
   const bytes = buf.byteLength;
   const kind = isImageMime(mime) ? "image" : "file";
   const bucket = r2Bucket(env);
+  const ext = (name.match(/\.[a-z0-9]{1,8}$/i) || [""])[0].toLowerCase();
+
+  // 小文件优先放私有 D1；放不下再看 R2，最后才落到公开的 GitHub
+  if (!bucket && bytes > MAX_D1_BYTES) {
+    if (!ghReady(env)) {
+      const err = new Error(
+        `这个文件 ${humanSize(bytes)}，超过私有存储上限 1.8MB，` +
+        `而且没有配置 GitHub 大文件通道（GH_TOKEN）。`
+      );
+      err.status = 413;
+      throw err;
+    }
+    const up = await ghUploadAsset(env, componentId, id, ext, buf, mime);
+    await env.DB.prepare(
+      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, url, asset_id, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 'github', NULL, ?, ?, ?)"
+    ).bind(id, componentId, name, mime, bytes, kind, up.url, up.assetId, nowSec()).run();
+    return { id, name, mime, size: bytes, kind, storage: "github", url: up.url };
+  }
 
   if (bucket) {
     await bucket.put(id, buf, { httpMetadata: { contentType: mime } });
@@ -142,23 +261,33 @@ export async function saveFile(env, componentId, buf, name, mime) {
       "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, created_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, 'r2', NULL, ?)"
     ).bind(id, componentId, name, mime, bytes, kind, nowSec()).run();
-  } else {
-    await env.DB.prepare(
-      "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, created_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, 'd1', ?, ?)"
-    ).bind(id, componentId, name, mime, bytes, kind, buf, nowSec()).run();
+    return { id, name, mime, size: bytes, kind, storage: "r2" };
   }
 
-  return { id, name, mime, size: bytes, kind, storage: bucket ? "r2" : "d1" };
+  await env.DB.prepare(
+    "INSERT INTO component_files (id, component_id, name, mime, size, kind, storage, data, created_at) " +
+    "VALUES (?, ?, ?, ?, ?, ?, 'd1', ?, ?)"
+  ).bind(id, componentId, name, mime, bytes, kind, buf, nowSec()).run();
+  return { id, name, mime, size: bytes, kind, storage: "d1" };
 }
 
-/** 读文件内容：返回 { buf, mime, name, size } 或 null */
+/**
+ * 读文件：
+ *   - d1 / r2  → { buf, mime, name, size }（二进制直接给）
+ *   - github   → { githubUrl, mime, name, size }（由路由去取 / 或重定向）
+ * 找不到返回 null
+ */
 export async function readFile(env, fileIdValue, componentId) {
   const row = await env.DB.prepare(
-    "SELECT id, component_id, name, mime, size, storage, data FROM component_files " +
+    "SELECT id, component_id, name, mime, size, storage, data, url FROM component_files " +
     "WHERE id = ? AND component_id = ?"
   ).bind(String(fileIdValue || ""), toInt(componentId, 0)).first();
   if (!row) return null;
+
+  if (row.storage === "github") {
+    if (!row.url) return null;
+    return { githubUrl: row.url, mime: row.mime, name: row.name, size: row.size };
+  }
 
   if (row.storage === "r2") {
     const bucket = r2Bucket(env);
@@ -173,16 +302,18 @@ export async function readFile(env, fileIdValue, componentId) {
   return { buf: row.data, mime: row.mime, name: row.name, size: row.size };
 }
 
-/** 删一个文件（数据库 + R2 对象） */
+/** 删一个文件（数据库 + R2 对象 / GitHub 资产） */
 export async function deleteFile(env, fileIdValue, componentId) {
   const row = await env.DB.prepare(
-    "SELECT id, storage FROM component_files WHERE id = ? AND component_id = ?"
+    "SELECT id, storage, asset_id FROM component_files WHERE id = ? AND component_id = ?"
   ).bind(String(fileIdValue || ""), toInt(componentId, 0)).first();
   if (!row) return false;
 
   if (row.storage === "r2") {
     const bucket = r2Bucket(env);
     if (bucket) await bucket.delete(row.id).catch(() => {});
+  } else if (row.storage === "github") {
+    await ghDeleteAsset(env, row.asset_id).catch(() => {});
   }
   await env.DB.prepare("DELETE FROM component_files WHERE id = ?").bind(row.id).run();
   return true;
@@ -191,11 +322,12 @@ export async function deleteFile(env, fileIdValue, componentId) {
 /** 删除某个元器件的全部文件（删元器件时一起清） */
 export async function deleteFilesOf(env, componentId) {
   const rows = await env.DB.prepare(
-    "SELECT id, storage FROM component_files WHERE component_id = ?"
+    "SELECT id, storage, asset_id FROM component_files WHERE component_id = ?"
   ).bind(toInt(componentId, 0)).all();
   const bucket = r2Bucket(env);
   for (const row of rows.results || []) {
     if (row.storage === "r2" && bucket) await bucket.delete(row.id).catch(() => {});
+    if (row.storage === "github") await ghDeleteAsset(env, row.asset_id).catch(() => {});
   }
   await env.DB.prepare("DELETE FROM component_files WHERE component_id = ?")
     .bind(toInt(componentId, 0)).run();
