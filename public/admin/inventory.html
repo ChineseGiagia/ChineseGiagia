@@ -34,7 +34,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .card.dirty { border-color: rgba(255,212,121,0.55); }
 .card-main { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
 .left { display:flex; gap:11px; min-width:0; }
-.thumb { width:58px; height:58px; border-radius:10px; object-fit:cover; flex:none;
+.thumb { width:96px; height:96px; border-radius:12px; object-fit:cover; flex:none; cursor:zoom-in;
   background: rgba(80,160,255,0.1); border:1px solid rgba(80,160,255,0.25); }
 .name { font-size:16px; font-weight:600; color:#e8eef7; word-break:break-word; }
 .sub { color:#8fa4c4; font-size:13px; margin-top:4px; word-break:break-word; }
@@ -64,12 +64,14 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .sheet-box { background:#131c30; border:1px solid rgba(80,160,255,0.3); border-radius:16px;
   width:100%; max-width:520px; padding:18px; margin:20px 0 40px; }
 .sheet-box h3 { margin:0 0 12px; font-weight:normal; color:#4fc3f7; letter-spacing:1px; font-size:16px; }
-.file-row { display:flex; align-items:center; gap:10px; padding:9px 0;
+.file-row { display:flex; align-items:center; gap:12px; padding:12px 0; flex-wrap:wrap;
   border-bottom:1px solid rgba(80,160,255,0.12); }
 .file-row:last-child { border-bottom:none; }
-.file-thumb { width:46px; height:46px; border-radius:8px; object-fit:cover; flex:none;
-  background:rgba(80,160,255,0.1); display:flex; align-items:center; justify-content:center; font-size:20px; }
-.file-meta { flex:1; min-width:0; }
+.file-thumb { width:112px; height:112px; border-radius:12px; object-fit:cover; flex:none;
+  background:rgba(80,160,255,0.1); display:flex; align-items:center; justify-content:center;
+  font-size:40px; cursor:zoom-in; }
+.file-meta { flex:1 1 130px; min-width:0; }
+.file-row .mini { flex:none; }
 .file-name { font-size:14px; word-break:break-all; }
 .file-size { font-size:12px; color:#7a8ba8; margin-top:2px; }
 
@@ -98,13 +100,13 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
   background: linear-gradient(135deg,#4fc3f7,#7c9cff); color:#0a0e1a; font-size:28px; border:none;
   box-shadow: 0 6px 24px rgba(80,160,255,0.45); cursor:pointer; z-index:50; }
 @media (max-width: 420px) { .grid2 { grid-template-columns: 1fr; } body { padding:14px 10px 90px; }
-  .qty { max-width:52%; } .thumb { width:48px; height:48px; } }
+  .qty { max-width:52%; } .thumb { width:78px; height:78px; } .file-thumb { width:92px; height:92px; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>🔩 元器件库存<span class="ver">v10 · 2026-12-12</span></h1>
+    <h1>🔩 元器件库存<span class="ver">v11 · 2026-12-12</span></h1>
     <div class="toolbar">
       <a class="btn btn-ghost" href="/admin/">← 后台</a>
       <button class="btn btn-ghost" id="logout">退出</button>
@@ -297,8 +299,9 @@ function cardHtml(c) {
     c.location ? `<span class="tag">📍 ${esc(c.location)}</span>` : "",
     low ? `<span class="tag warn">需补货（阈值 ${c.min_quantity}）</span>` : ""
   ].join("");
+  const thumbUrl = c.cover_id ? `/api/components/${c.id}/files/${esc(c.cover_id)}` : "";
   const thumb = c.cover_id
-    ? `<img class="thumb" loading="lazy" src="/api/components/${c.id}/files/${esc(c.cover_id)}" alt="">`
+    ? `<img class="thumb" loading="lazy" src="${thumbUrl}" data-src="${thumbUrl}" title="点一下看大图" alt="">`
     : "";
   const qtyInner = d === 0
     ? `<button class="qbtn" data-dec="${c.id}" title="用掉 1 个">−</button>
@@ -391,6 +394,8 @@ async function commitStock(id) {
 }
 
 listEl.addEventListener("click", async (e) => {
+  const cover = e.target.closest("img.thumb[data-src]");
+  if (cover) { window.open(cover.dataset.src, "_blank", "noopener"); return; }
   const t = e.target.closest("button");
   if (!t) return;
   const ds = t.dataset;
@@ -484,7 +489,7 @@ async function refreshFiles() {
     fileListEl.innerHTML = files.length ? files.map(f => {
       const url = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
       const thumb = isImage(f.mime)
-        ? `<img class="file-thumb" src="${url}" alt="">`
+        ? `<img class="file-thumb" src="${url}" loading="lazy" decoding="async" title="点一下看原图" alt="">`
         : `<div class="file-thumb">${f.mime === "application/pdf" ? "📄" : "🗂"}</div>`;
       return `<div class="file-row">
         ${thumb}
@@ -502,6 +507,8 @@ async function refreshFiles() {
 }
 
 fileListEl.addEventListener("click", async (e) => {
+  const img = e.target.closest("img.file-thumb");
+  if (img) { window.open(img.src, "_blank", "noopener"); return; }
   const t = e.target.closest("button[data-file-del]");
   if (!t) return;
   const fid = t.dataset.fileDel;
@@ -617,7 +624,7 @@ function renderPicked() {
   box.innerHTML = modalFiles.map((f, i) => {
     const img = isImage(f.type || mimeFromName(f.name));
     return `<div class="file-row" style="padding:6px 8px">
-      <div class="file-thumb" style="width:38px;height:38px;font-size:16px">${img ? "🖼" : "📄"}</div>
+      <div class="file-thumb" style="width:56px;height:56px;font-size:24px;cursor:default">${img ? "🖼" : "📄"}</div>
       <div class="file-meta">
         <div class="file-name">${esc(f.name)}</div>
         <div class="file-size">${humanSize(f.size)}</div>
