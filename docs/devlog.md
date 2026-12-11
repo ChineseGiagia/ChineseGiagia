@@ -29,11 +29,19 @@
 
 - 管理员登录只剩环境变量一条路；旧密码作废。
 - 代价：忘密码只能改控制台变量 —— 已写进使用手册。
+- 推送 `cdb3e67` 后等构建完成（约 2 分钟）实测，**全部符合预期**：
+
+| 请求 | 实测 |
+|---|---|
+| `POST /api/auth/login`（旧密码 `*#231651a`） | **401 `{"error":"账号或密码错误"}`** ✅ 旧后门已死 |
+| `GET /` | 200 ✅ |
+| `GET /api/components`（无令牌） | 401 ✅ |
+| `GET /admin/inventory.html`（未登录） | 302 → /login ✅ |
 
 **下一步**
 
-1. 等本次推送构建完成，实测旧密码 → **401**（这是最关键的一条回归）。
-2. 管理员登录后走 `/admin/inventory` 的自动建表 + 增删改，再建 `backup:read` 令牌跑 `scripts/backup.ps1`。
+1. 管理员用新密码登录，进 `/admin/inventory` 加一条元器件（触发三张表自动建表），再改数量/删除。
+2. 打开 `/admin/devices` 建一个 `backup:read` 令牌 → 电脑上跑 `scripts/backup.ps1` → 确认本地生成 json/csv。
 
 ---
 
