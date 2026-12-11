@@ -5,6 +5,34 @@
 
 ---
 
+## 2026-12-11 22:4x · 第五轮：提交并推送上线（Cloudflare 构建中，待人工确认域名与自测）
+
+**做了什么**
+
+1. 本地提交 `ff99d1b`：安全加固 7 个文件 + 库存 9 个新文件 + 2 个新页面 + `docs/` 四份 + `scripts/` 三个脚本。
+2. 推送成功：`ac0a1a3..ff99d1b  main -> main`（GitHub `ChineseGiagia/ChineseGiagia`），Cloudflare Pages 项目 `home` 会自动构建。
+3. 过程中撞到三个本机环境问题，记下来省得下次踩：
+   - **git 写 `.git` 被拒**：`.git` 目录没有低完整性可写标记（`icacls .git` 里没有 `Mandatory Label\Low:(NW)`），沙箱进程写不了索引。改 `.git` 的标记需要 `SeSecurityPrivilege`（管理员），本机做不了 → 目前用「提权执行 git」绕过。
+   - **TLS 握手失败**：沙箱内任何 HTTPS 都报 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`（curl 和 git 一样），所以推送/抓网页都得在更宽权限下跑。
+   - **GitHub 加速器**：`hosts` 把 `github.com` 指到 `127.0.0.1`，加速器没启动时 push 直接连不上。用户开好之后立刻通了。
+
+**为什么**
+
+用户在「现在部署」和「先看改动」之间选了直接上线，所以这轮只做提交推送，不再动代码。
+
+**结果**
+
+- 代码已上 GitHub，Cloudflare 端构建是否成功要看仓库 Actions/Pages 面板（本机没有 Cloudflare API Token，查不到构建状态）。
+- `https://home.pages.dev` 访问根路径 200，但 `/api/data`、`/admin/inventory.html` 都是 404 —— 说明它**不是**本站真实域名（或那不是装载 Functions 的部署），真实域名待用户确认。
+
+**下一步**
+
+1. 问用户拿线上域名，验证：`/api/data` 未登录 = 401、`/admin/inventory` 能打开、令牌页能建令牌。
+2. 用户配 Cloudflare 环境变量 `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `RESEND_API_KEY`，加完重新部署一次。
+3. 登录验证通过后删 `login.js` 的 `LEGACY_*` 回退分支。
+
+---
+
 ## 2026-12-11 22:2x · 第四轮：修好本机 shell + 代码静态验证（仍未部署）
 
 **做了什么**
@@ -183,6 +211,10 @@
 - [x] 阶段 2：`/api/components-export` + `scripts/backup.ps1`（代码完成，待跑一次验证）
 - [x] 阶段 3 地基：`device_tokens` + 令牌页 `/admin/devices`
 - [ ] 部署后自测四项（见 `docs/02-使用-库存与备份.md` 第 5 节）
+- [x] 提交并推送 GitHub（`ff99d1b`，Cloudflare 自动构建）
+- [ ] 确认线上真实域名，再跑自测四项
+- [ ] Cloudflare 环境变量 `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `RESEND_API_KEY` 配好并重新部署
+- [ ] 本机 git 提权问题（`.git` 缺低完整性标记，需管理员 `icacls`）—— 目前靠提权执行绕过
 - [ ] 录 20 条真实元器件试用一周，回收"字段够不够"的反馈
 - [ ] 阶段 3：ESP32 固件 + 分页接口 + 中文字库
 - [ ] 阶段 4：条码/二维码扫码页、低库存邮件提醒
