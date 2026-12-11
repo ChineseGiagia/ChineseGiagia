@@ -14,10 +14,11 @@
 
 - 网站 = Cloudflare Pages + Functions + D1 + GitHub 当文件仓库，纯 HTML/原生 JS。
 - 原有「私人数据」只是 notes（名称/描述/图片），撑不起库存；现已另建库存系统。
-- 已落地（代码写完，待部署验证）：
-  - `components` / `stock_movements` / `device_tokens` / `login_attempts` / `rate_limits` 五张表（全部惰性建表，无需手动 SQL）
-  - `/api/components`、`/api/components/<id>`、`/api/components/<id>/stock`、`/api/components-export`、`/api/device-tokens`
-  - `/admin/inventory`（手机可用）、`/admin/devices`（令牌管理）
+- 已落地并部署（域 `givera.qzz.io`）：
+  - `components` / `stock_movements` / `device_tokens` / `component_files` / `login_attempts` / `rate_limits` 六张表（全部惰性建表，无需手动 SQL）
+  - `/api/components`、`/api/components/<id>`、`/api/components/<id>/stock`、`/api/components/<id>/files`（附件）、`/api/components-export`、`/api/device-tokens`
+  - `/admin/inventory`（手机可用，带图片/技术文件附件、改数量需「确定」）、`/admin/devices`（令牌管理）
   - `scripts/backup.ps1` 本地日备份
-  - 安全：管理员密码改环境变量、`/api/data` 加鉴权、登录锁定、发信/验证码限流
-- 下一步：部署验证 → 录一批真实数据试一周 → 再决定开发板型号（建议先拿旧手机当看板试）。
+  - 安全：管理员密码改环境变量（旧账号后门已删）、`/api/data` 加鉴权、登录锁定、发信/验证码限流
+- 附件存储：默认 1.8MB/文件存 D1（图片前端自动压缩）；配 R2 绑定（变量名 `BUCKET`）上限提到 50MB。
+- 下一步：录一批真实数据试一周 → 再决定开发板型号（建议先拿旧手机当看板试）。

@@ -5,6 +5,37 @@
 
 ---
 
+## 2026-12-11 23:3x · 第九轮：数量改动加「确定/取消」+ 图片/技术文件附件 + 延迟归因
+
+**做了什么**
+
+1. **数量改动防误触**（`public/admin/inventory.html`）：
+   - 新增 `pending{}`（id → 待确认 delta）与 `confirmDel`；点 `+` / `−` 只改本地，卡片显示 `12 → 11` 并出现「确定 / 取消」；**确定**才 `POST /api/components/:id/stock`，取消还原。
+   - 删除改两步：「删除」→「确认删除 / 取消」。
+   - 局部刷新（`patchCard` 只重建一张卡片），不再整表 `load()`。
+2. **图片 / 技术文件附件**：
+   - 新表 `component_files`（`functions/_lib/files.js` 惰性建表），存元数据 + 二进制。
+   - 存储两档自动选：没配 R2 → D1 BLOB，单文件 ≤1.8MB（D1 单行上限 2MB）；配 R2 绑定（`BUCKET`，兼容 `FILES`）→ ≤50MB。
+   - 新接口：`GET/POST /api/components/:id/files`（列表 / 上传，请求体=文件二进制，名称与 MIME 走 query）、`GET/DELETE /api/components/:id/files/:fileId`（读 / 删；中文名用 RFC 5987 `filename*`，图片 inline、其它 attachment，`nosniff`）。
+   - 前端上传前压缩图片：长边 1400、JPEG 质量 0.85→0.45、必要时缩尺寸，目标 <900KB → **不配 R2 也能存几百张图**。
+   - 列表卡片加封面缩略图 + 「图片/文件（n）」；面板内可上传/打开/删除；删元器件连带删附件（D1 行 + R2 对象）。
+   - 备份导出 JSON 加 `files` 元数据 + 下载地址（二进制不进备份）。
+3. **延迟归因**（写进 `docs/02` 第 8 节）：以前点一下 = 写库请求 + 整表刷新两次往返；现在 +/− 本地即时、只有「确定」一次请求。另有冷 isolate 首次建表 + 国内到 Cloudflare 的 100~300ms RTT。
+
+**为什么**：手动加减最容易点错，改了没确认就落库不好救；零件多数要配照片、少数要放手册 PDF，先做「小文件直接存 D1」，避免强依赖 R2 配置。
+
+**结果**
+
+- 语法检查通过：`functions/_lib/files.js`、`components/index.js`、`components/[id].js`、`components/[id]/files.js`、`components/[id]/files/[fileId].js`、`components-export.js`、`_lib/inventory.js`、`[id]/stock.js` 共 8 个文件 + 页面内联脚本 `node --check` 全部 OK。
+- 文档同步：`docs/00`（页面/接口/表/注意事项）、`docs/02`（第 1 节操作表 + 第 7 节附件 + 第 8 节延迟）、`docs/README`。
+
+**下一步**
+
+1. 推送后管理员登录 `/admin/inventory`：点 +/− 看「确定/取消」→ 上传一张手机照片 → 检查列表缩略图与「图片/文件」面板。
+2. 若要放几十兆 PDF：Cloudflare → R2 建桶 → `givera-pages` 设置 → 绑定 → 变量名 `BUCKET` → 重新部署。
+
+---
+
 ## 2026-12-11 23:0x · 第八轮：管理员旧后门已彻底删除（环境变量确认生效）
 
 **做了什么**

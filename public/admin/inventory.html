@@ -30,23 +30,47 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .card { background: rgba(20,32,56,0.75); border:1px solid rgba(80,160,255,0.2);
   border-radius: 14px; padding: 12px 14px; margin-bottom:10px; backdrop-filter: blur(10px); }
 .card.low { border-color: rgba(255,170,60,0.55); box-shadow: 0 0 16px rgba(255,170,60,0.12); }
-.row1 { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.card.dirty { border-color: rgba(255,212,121,0.55); }
+.card-main { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.left { display:flex; gap:11px; min-width:0; }
+.thumb { width:58px; height:58px; border-radius:10px; object-fit:cover; flex:none;
+  background: rgba(80,160,255,0.1); border:1px solid rgba(80,160,255,0.25); }
 .name { font-size:16px; font-weight:600; color:#e8eef7; word-break:break-word; }
 .sub { color:#8fa4c4; font-size:13px; margin-top:4px; word-break:break-word; }
 .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:7px; }
 .tag { font-size:12px; padding:2px 9px; border-radius:10px; background:rgba(80,160,255,0.13); color:#8fb8ff; }
 .tag.warn { background: rgba(255,170,60,0.16); color:#ffc46b; }
-.qty { display:flex; align-items:center; gap:8px; flex:none; }
+.qty { display:flex; align-items:center; gap:8px; flex:none; flex-wrap:wrap; justify-content:flex-end; max-width:60%; }
 .qnum { min-width:46px; text-align:center; font-size:19px; font-weight:600; color:#8affa8; }
 .qnum.zero { color:#ff8f8f; }
+.qnum.pending { color:#ffd479; font-size:16px; white-space:nowrap; }
+.qnum.pending .arrow { color:#7a8ba8; margin:0 3px; }
 .qbtn { width:34px; height:34px; border-radius:50%; border:1px solid rgba(80,160,255,0.35);
   background: rgba(80,160,255,0.12); color:#9fd0ff; font-size:18px; line-height:1; cursor:pointer; }
 .qbtn:active { transform: scale(0.92); }
-.actions { display:flex; gap:8px; margin-top:10px; }
+.pending-actions { display:flex; gap:6px; justify-content:flex-end; }
+.actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
 .mini { padding:7px 14px; font-size:13px; border-radius:20px; border:none; cursor:pointer; font-family:inherit; }
 .mini-edit { background: rgba(80,160,255,0.15); color:#4fc3f7; border:1px solid rgba(80,160,255,0.3); }
 .mini-del { background: rgba(255,80,80,0.1); color:#ff8f8f; border:1px solid rgba(255,80,80,0.3); }
+.mini-ok { background: linear-gradient(135deg,#4fc3f7,#7c9cff); color:#0a0e1a; font-weight:600; }
+.mini-ghost { background: transparent; color:#9fb3d1; border:1px solid rgba(80,160,255,0.35); }
 .empty { text-align:center; padding:50px 10px; color:#7a8ba8; }
+
+.sheet { position: fixed; inset:0; background: rgba(0,0,0,0.72); display:none;
+  align-items:flex-start; justify-content:center; z-index:110; padding:12px; overflow-y:auto; }
+.sheet.show { display:flex; }
+.sheet-box { background:#131c30; border:1px solid rgba(80,160,255,0.3); border-radius:16px;
+  width:100%; max-width:520px; padding:18px; margin:20px 0 40px; }
+.sheet-box h3 { margin:0 0 12px; font-weight:normal; color:#4fc3f7; letter-spacing:1px; font-size:16px; }
+.file-row { display:flex; align-items:center; gap:10px; padding:9px 0;
+  border-bottom:1px solid rgba(80,160,255,0.12); }
+.file-row:last-child { border-bottom:none; }
+.file-thumb { width:46px; height:46px; border-radius:8px; object-fit:cover; flex:none;
+  background:rgba(80,160,255,0.1); display:flex; align-items:center; justify-content:center; font-size:20px; }
+.file-meta { flex:1; min-width:0; }
+.file-name { font-size:14px; word-break:break-all; }
+.file-size { font-size:12px; color:#7a8ba8; margin-top:2px; }
 
 .modal-mask { position: fixed; inset:0; background: rgba(0,0,0,0.72); display:none;
   align-items:flex-start; justify-content:center; z-index:100; padding: 12px; overflow-y:auto; }
@@ -72,7 +96,8 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:50%;
   background: linear-gradient(135deg,#4fc3f7,#7c9cff); color:#0a0e1a; font-size:28px; border:none;
   box-shadow: 0 6px 24px rgba(80,160,255,0.45); cursor:pointer; z-index:50; }
-@media (max-width: 420px) { .grid2 { grid-template-columns: 1fr; } body { padding:14px 10px 90px; } }
+@media (max-width: 420px) { .grid2 { grid-template-columns: 1fr; } body { padding:14px 10px 90px; }
+  .qty { max-width:52%; } .thumb { width:48px; height:48px; } }
 </style>
 </head>
 <body>
@@ -98,6 +123,25 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 
 <button class="fab" id="fab" title="添加">+</button>
 
+<!-- 图片 / 文件面板 -->
+<div class="sheet" id="fileSheet">
+  <div class="sheet-box">
+    <h3 id="fileTitle">图片 / 文件</h3>
+    <div class="toolbar" style="margin-bottom:6px">
+      <label class="btn btn-primary" style="cursor:pointer">
+        ＋ 上传图片 / 文件
+        <input type="file" id="fileInput" multiple hidden
+          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain,text/csv,text/markdown,application/zip,application/json">
+      </label>
+      <button class="btn btn-ghost" id="fileClose">关闭</button>
+    </div>
+    <div class="hint" id="fileHint"></div>
+    <div class="msg" id="fileMsg"></div>
+    <div id="fileList"></div>
+  </div>
+</div>
+
+<!-- 添加 / 编辑 -->
 <div class="modal-mask" id="modal">
   <div class="modal">
     <h3 id="modalTitle">添加元器件</h3>
@@ -129,7 +173,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
       <div class="field">
         <label>当前数量</label>
         <input id="f-quantity" type="number" min="0" step="1" inputmode="numeric">
-        <div class="hint" id="qtyHint">之后增减建议用列表上的 +/- 按钮</div>
+        <div class="hint" id="qtyHint">之后增减用列表上的 +/- ，改完点「确定」才生效</div>
       </div>
       <div class="field">
         <label>低库存提醒阈值</label>
@@ -138,8 +182,8 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
     </div>
 
     <div class="field">
-      <label>数据手册链接</label>
-      <input id="f-datasheet" placeholder="https://…（可空）">
+      <label>数据手册链接（外链，可空）</label>
+      <input id="f-datasheet" placeholder="https://…">
     </div>
 
     <div class="field">
@@ -161,17 +205,37 @@ const $ = (id) => document.getElementById(id);
 const listEl = $("list"), statsEl = $("stats"), searchEl = $("search");
 const modal = $("modal"), modalTitle = $("modalTitle"), modalMsg = $("modalMsg");
 const mvList = $("mvList");
+const fileSheet = $("fileSheet"), fileListEl = $("fileList"), fileMsgEl = $("fileMsg");
+const fileInput = $("fileInput"), fileHint = $("fileHint");
 
 let all = [];
 let categories = [];
 let lowOnly = false;
 let editing = null;
+let pending = {};        // 待确认的数量变化：id -> delta
+let confirmDel = null;   // 待确认删除：id
+let fileCid = null;      // 当前文件面板的元器件 id
+let fileLimit = { maxBytes: 1800000, maxMB: 1.8, hasR2: false };
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   }[c]));
 }
+function humanSize(n) {
+  const b = Math.max(0, parseInt(n, 10) || 0);
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+  return (b / 1048576).toFixed(1) + " MB";
+}
+function mimeFromName(name) {
+  const m = String(name || "").toLowerCase().match(/\.([a-z0-9]{1,8})$/);
+  const map = { jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp",
+    gif:"image/gif", pdf:"application/pdf", txt:"text/plain", csv:"text/csv",
+    md:"text/markdown", zip:"application/zip", json:"application/json" };
+  return m ? (map[m[1]] || "") : "";
+}
+function isImage(mime) { return String(mime || "").toLowerCase().indexOf("image/") === 0; }
 
 async function api(url, opts) {
   const res = await fetch(url, Object.assign({ credentials: "include", cache: "no-store" }, opts));
@@ -190,17 +254,82 @@ async function load() {
     const d = await api("/api/components?" + params.toString());
     all = d.components || [];
     categories = d.categories || [];
+    // 已经不存在的记录，待确认状态也一并清掉
+    const ids = new Set(all.map(c => c.id));
+    for (const k of Object.keys(pending)) if (!ids.has(parseInt(k, 10))) delete pending[k];
+    if (confirmDel != null && !ids.has(confirmDel)) confirmDel = null;
     render();
   } catch (e) {
     listEl.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
   }
 }
 
+function cardHtml(c) {
+  const low = c.min_quantity > 0 && c.quantity <= c.min_quantity;
+  const d = pending[c.id] || 0;
+  const target = Math.max(0, (c.quantity || 0) + d);
+  const tags = [
+    c.category ? `<span class="tag">${esc(c.category)}</span>` : "",
+    c.package ? `<span class="tag">${esc(c.package)}</span>` : "",
+    c.location ? `<span class="tag">📍 ${esc(c.location)}</span>` : "",
+    low ? `<span class="tag warn">需补货（阈值 ${c.min_quantity}）</span>` : ""
+  ].join("");
+  const thumb = c.cover_id
+    ? `<img class="thumb" loading="lazy" src="/api/components/${c.id}/files/${esc(c.cover_id)}" alt="">`
+    : "";
+  const qtyInner = d === 0
+    ? `<button class="qbtn" data-dec="${c.id}" title="用掉 1 个">−</button>
+       <div class="qnum${c.quantity === 0 ? " zero" : ""}">${c.quantity}</div>
+       <button class="qbtn" data-inc="${c.id}" title="买进 1 个">+</button>`
+    : `<button class="qbtn" data-dec="${c.id}">−</button>
+       <div class="qnum pending">${c.quantity}<span class="arrow">→</span>${target}</div>
+       <button class="qbtn" data-inc="${c.id}">+</button>
+       <div class="pending-actions">
+         <button class="mini mini-ok" data-commit="${c.id}">确定</button>
+         <button class="mini mini-ghost" data-cancel="${c.id}">取消</button>
+       </div>`;
+  const delInner = confirmDel === c.id
+    ? `<button class="mini mini-del" data-del-ok="${c.id}">确认删除</button>
+       <button class="mini mini-ghost" data-del-cancel="${c.id}">取消</button>`
+    : `<button class="mini mini-del" data-del="${c.id}">删除</button>`;
+  return `
+    <div class="card${low ? " low" : ""}${d || confirmDel === c.id ? " dirty" : ""}" data-card="${c.id}">
+      <div class="card-main">
+        <div class="left">
+          ${thumb}
+          <div>
+            <div class="name">${esc(c.name)}</div>
+            ${c.value ? `<div class="sub">${esc(c.value)}</div>` : ""}
+            <div class="tags">${tags}</div>
+          </div>
+        </div>
+        <div class="qty">${qtyInner}</div>
+      </div>
+      <div class="actions">
+        <button class="mini mini-edit" data-edit="${c.id}">编辑</button>
+        <button class="mini mini-edit" data-files="${c.id}">图片/文件${c.file_count ? "（" + c.file_count + "）" : ""}</button>
+        <button class="mini mini-edit" data-amount="${c.id}">改数量</button>
+        ${delInner}
+        ${c.datasheet_url ? `<a class="mini mini-edit" href="${esc(c.datasheet_url)}" target="_blank" rel="noopener">手册</a>` : ""}
+      </div>
+    </div>`;
+}
+
+function patchCard(id) {
+  const item = all.find(x => x.id === id);
+  const el = listEl.querySelector(`[data-card="${id}"]`);
+  if (!item) return;
+  if (!el) { render(); return; }
+  el.outerHTML = cardHtml(item);
+}
+
 function render() {
   const lowCount = all.filter(c => c.min_quantity > 0 && c.quantity <= c.min_quantity).length;
   const totalQty = all.reduce((s, c) => s + (c.quantity || 0), 0);
+  const dirtyCount = Object.keys(pending).length;
   statsEl.innerHTML = `共 <b>${all.length}</b> 种 · 合计 <b>${totalQty}</b> 个` +
-    (lowCount ? ` · <b style="color:#ffc46b">${lowCount} 种偏低</b>` : "");
+    (lowCount ? ` · <b style="color:#ffc46b">${lowCount} 种偏低</b>` : "") +
+    (dirtyCount ? ` · <b style="color:#ffd479">${dirtyCount} 项待确认</b>` : "");
 
   $("catList").innerHTML = categories.map(c => c.category).filter(Boolean)
     .map(c => `<option value="${esc(c)}">`).join("");
@@ -210,83 +339,254 @@ function render() {
       ? "没有匹配的元器件" : "还没有记录，点右下角 + 添加"}</div>`;
     return;
   }
-
-  listEl.innerHTML = all.map(c => {
-    const low = c.min_quantity > 0 && c.quantity <= c.min_quantity;
-    const tags = [
-      c.category ? `<span class="tag">${esc(c.category)}</span>` : "",
-      c.package ? `<span class="tag">${esc(c.package)}</span>` : "",
-      c.location ? `<span class="tag">📍 ${esc(c.location)}</span>` : "",
-      low ? `<span class="tag warn">需补货（阈值 ${c.min_quantity}）</span>` : ""
-    ].join("");
-    return `
-      <div class="card${low ? " low" : ""}">
-        <div class="row1">
-          <div>
-            <div class="name">${esc(c.name)}</div>
-            ${c.value ? `<div class="sub">${esc(c.value)}</div>` : ""}
-            <div class="tags">${tags}</div>
-          </div>
-          <div class="qty">
-            <button class="qbtn" data-dec="${c.id}" title="用掉 1 个">−</button>
-            <div class="qnum${c.quantity === 0 ? " zero" : ""}">${c.quantity}</div>
-            <button class="qbtn" data-inc="${c.id}" title="买进 1 个">+</button>
-          </div>
-        </div>
-        <div class="actions">
-          <button class="mini mini-edit" data-edit="${c.id}">编辑</button>
-          <button class="mini mini-edit" data-amount="${c.id}">改数量</button>
-          <button class="mini mini-del" data-del="${c.id}">删除</button>
-          ${c.datasheet_url ? `<a class="mini mini-edit" href="${esc(c.datasheet_url)}" target="_blank" rel="noopener">手册</a>` : ""}
-        </div>
-      </div>`;
-  }).join("");
+  listEl.innerHTML = all.map(cardHtml).join("");
 }
 
-async function adjust(id, delta, reason) {
+async function commitStock(id) {
+  const d = pending[id] || 0;
+  if (!d) return;
+  const item = all.find(x => x.id === id);
+  const btn = listEl.querySelector(`[data-commit="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = "保存中…"; }
   try {
-    const d = await api(`/api/components/${id}/stock`, {
+    const res = await api(`/api/components/${id}/stock`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ delta, reason })
+      body: JSON.stringify({ delta: d, reason: d > 0 ? "buy" : "use" })
     });
-    if (d.clamped) alert(`数量不足，已按实际库存扣减（现在 ${d.quantity}）`);
-    const item = all.find(x => x.id === id);
-    if (item) item.quantity = d.quantity;
+    if (item) item.quantity = res.quantity;
+    delete pending[id];
+    if (res.clamped && item) {
+      // 扣超了：以服务端为准，并提示
+      setTimeout(() => alert(`「${item.name}」库存不足，已按实际数量扣到 ${res.quantity}`), 30);
+    }
     render();
   } catch (e) {
-    alert("操作失败：" + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = "确定"; }
+    alert("保存失败：" + e.message);
   }
 }
 
 listEl.addEventListener("click", async (e) => {
   const t = e.target.closest("button");
   if (!t) return;
-  if (t.dataset.inc) return adjust(parseInt(t.dataset.inc, 10), 1, "buy");
-  if (t.dataset.dec) return adjust(parseInt(t.dataset.dec, 10), -1, "use");
-  if (t.dataset.del) {
-    if (!confirm("确定删除这条元器件？出入库流水也会一起删掉。")) return;
+  const ds = t.dataset;
+
+  if (ds.inc || ds.dec) {
+    const id = parseInt(ds.inc || ds.dec, 10);
+    pending[id] = (pending[id] || 0) + (ds.inc ? 1 : -1);
+    if (pending[id] === 0) delete pending[id];
+    patchCard(id);
+    // 统计里的「待确认」数量要跟着变
+    const dirty = Object.keys(pending).length;
+    if (dirty) renderStatsOnly();
+    else render();
+    return;
+  }
+  if (ds.commit) return commitStock(parseInt(ds.commit, 10));
+  if (ds.cancel) {
+    const id = parseInt(ds.cancel, 10);
+    delete pending[id];
+    render();
+    return;
+  }
+  if (ds.del) {
+    if (Object.keys(pending).length && !confirm("还有没确认的数量改动，要先放弃吗？")) return;
+    confirmDel = parseInt(ds.del, 10);
+    pending = {};
+    render();
+    return;
+  }
+  if (ds.delOk) {
+    const id = parseInt(ds.delOk, 10);
     try {
-      await api(`/api/components/${t.dataset.del}`, { method: "DELETE" });
-      load();
+      await api(`/api/components/${id}`, { method: "DELETE" });
+      all = all.filter(x => x.id !== id);
+      confirmDel = null;
+      render();
     } catch (err) { alert("删除失败：" + err.message); }
     return;
   }
-  if (t.dataset.amount) {
-    const item = all.find(x => x.id === parseInt(t.dataset.amount, 10));
+  if (ds.delCancel) { confirmDel = null; render(); return; }
+  if (ds.amount) {
+    const item = all.find(x => x.id === parseInt(ds.amount, 10));
     const v = prompt(`「${item.name}」新的数量：`, String(item.quantity));
     if (v == null) return;
     const n = parseInt(v, 10);
     if (!Number.isFinite(n) || n < 0) return alert("请输入 0 或正整数");
-    return adjust(item.id, n - item.quantity, "adjust");
+    const delta = n - item.quantity;
+    if (!delta) return;
+    pending[item.id] = delta;
+    render();
+    return;
   }
-  if (t.dataset.edit) {
+  if (ds.files) return openFiles(parseInt(ds.files, 10));
+  if (ds.edit) {
     try {
-      const d = await api(`/api/components/${t.dataset.edit}`);
+      const d = await api(`/api/components/${ds.edit}`);
       openModal(d);
     } catch (err) { alert("加载失败：" + err.message); }
   }
 });
+
+function renderStatsOnly() {
+  const lowCount = all.filter(c => c.min_quantity > 0 && c.quantity <= c.min_quantity).length;
+  const totalQty = all.reduce((s, c) => s + (c.quantity || 0), 0);
+  const dirtyCount = Object.keys(pending).length;
+  statsEl.innerHTML = `共 <b>${all.length}</b> 种 · 合计 <b>${totalQty}</b> 个` +
+    (lowCount ? ` · <b style="color:#ffc46b">${lowCount} 种偏低</b>` : "") +
+    (dirtyCount ? ` · <b style="color:#ffd479">${dirtyCount} 项待确认</b>` : "");
+}
+
+/* ─────────────── 图片 / 文件 ─────────────── */
+
+async function openFiles(id) {
+  fileCid = id;
+  const item = all.find(x => x.id === id);
+  $("fileTitle").textContent = `图片 / 文件 · ${item ? item.name : ""}`;
+  fileMsgEl.textContent = "";
+  fileHint.textContent = fileLimit.hasR2
+    ? `单个文件上限 ${fileLimit.maxMB}MB（已配 R2 对象存储）`
+    : `单个文件上限 ${fileLimit.maxMB}MB（没配 R2，图片会自动压缩；PDF 太大请先开 R2）`;
+  fileListEl.innerHTML = `<div class="empty" style="padding:20px">加载中…</div>`;
+  fileSheet.classList.add("show");
+  await refreshFiles();
+}
+
+async function refreshFiles() {
+  if (!fileCid) return;
+  try {
+    const d = await api(`/api/components/${fileCid}/files`);
+    if (d.limit) fileLimit = d.limit;
+    fileHint.textContent = fileLimit.hasR2
+      ? `单个文件上限 ${fileLimit.maxMB}MB（已配 R2 对象存储）`
+      : `单个文件上限 ${fileLimit.maxMB}MB（没配 R2，图片会自动压缩；PDF 太大请先开 R2）`;
+    const files = d.files || [];
+    fileListEl.innerHTML = files.length ? files.map(f => {
+      const url = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
+      const thumb = isImage(f.mime)
+        ? `<img class="file-thumb" src="${url}" alt="">`
+        : `<div class="file-thumb">${f.mime === "application/pdf" ? "📄" : "🗂"}</div>`;
+      return `<div class="file-row">
+        ${thumb}
+        <div class="file-meta">
+          <div class="file-name">${esc(f.name)}</div>
+          <div class="file-size">${humanSize(f.size)} · ${esc(f.kind === "image" ? "图片" : "文件")}</div>
+        </div>
+        <a class="mini mini-edit" href="${url}" target="_blank" rel="noopener">打开</a>
+        <button class="mini mini-del" data-file-del="${esc(f.id)}">删除</button>
+      </div>`;
+    }).join("") : `<div class="empty" style="padding:20px">还没有图片 / 文件</div>`;
+  } catch (e) {
+    fileListEl.innerHTML = `<div class="empty" style="padding:20px">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+fileListEl.addEventListener("click", async (e) => {
+  const t = e.target.closest("button[data-file-del]");
+  if (!t) return;
+  const fid = t.dataset.fileDel;
+  if (!confirm("删除这个文件？")) return;
+  try {
+    await api(`/api/components/${fileCid}/files/${encodeURIComponent(fid)}`, { method: "DELETE" });
+    await refreshFiles();
+    await load();
+  } catch (err) { alert("删除失败：" + err.message); }
+});
+
+fileInput.addEventListener("change", async () => {
+  const picked = Array.from(fileInput.files || []);
+  fileInput.value = "";
+  if (!picked.length || !fileCid) return;
+  for (const f of picked) {
+    fileMsgEl.style.color = "#ffd479";
+    fileMsgEl.textContent = `正在处理：${f.name} …`;
+    try { await uploadOne(f); }
+    catch (err) {
+      fileMsgEl.style.color = "#ff8f8f";
+      fileMsgEl.textContent = `${f.name} 上传失败：${err.message}`;
+      return;
+    }
+  }
+  fileMsgEl.style.color = "#8affa8";
+  fileMsgEl.textContent = "✓ 上传完成";
+  await refreshFiles();
+  await load();
+});
+
+async function uploadOne(file) {
+  let mime = file.type || mimeFromName(file.name);
+  let blob = file;
+  let name = file.name || "file";
+
+  if (isImage(mime) || /^image\//.test(mimeFromName(file.name))) {
+    const out = await compressImage(file);
+    if (out) {
+      blob = out.blob;
+      mime = out.mime;
+      name = name.replace(/\.[a-z0-9]{1,8}$/i, "") + (mime === "image/png" ? ".png" : ".jpg");
+    }
+  }
+  if (!mime) mime = mimeFromName(name);
+
+  const maxBytes = (fileLimit.maxBytes || 1800000);
+  if (blob.size > maxBytes) {
+    throw new Error(`太大（${humanSize(blob.size)}，上限 ${humanSize(maxBytes)}）`);
+  }
+
+  const url = `/api/components/${fileCid}/files?name=${encodeURIComponent(name)}` +
+    `&mime=${encodeURIComponent(mime || "")}`;
+  const res = await fetch(url, { method: "POST", credentials: "include", body: blob });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+/** 浏览器端压缩：长边 ≤1400，JPEG 质量从 0.85 往下压，目标是 <900KB */
+function compressImage(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        const maxSide = 1400;
+        let scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        let blob = null, mime = "image/jpeg";
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          // 透明图铺白底，转 JPEG 不会发黑
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          for (let q = 0.85; q >= 0.45; q -= 0.12) {
+            blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", q));
+            if (blob && blob.size <= 900 * 1024) break;
+          }
+          if (blob && blob.size <= 900 * 1024) break;
+          scale *= 0.7;
+        }
+        resolve(blob ? { blob, mime } : null);
+      } catch (e) {
+        resolve(null);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    img.src = url;
+  });
+}
+
+$("fileClose").onclick = () => { fileSheet.classList.remove("show"); fileCid = null; };
+fileSheet.addEventListener("click", (e) => {
+  if (e.target === fileSheet) { fileSheet.classList.remove("show"); fileCid = null; }
+});
+
+/* ─────────────── 添加 / 编辑 ─────────────── */
 
 function openModal(item) {
   editing = item || null;

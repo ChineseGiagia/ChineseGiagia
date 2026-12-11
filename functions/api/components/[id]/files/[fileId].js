@@ -1,0 +1,56 @@
+import { getSessionUser, json } from "../../../../_lib/auth.js";
+import { resolveAuth, hasScope } from "../../../../_lib/deviceauth.js";
+import { ensureInventorySchema, toInt } from "../../../../_lib/inventory.js";
+import {
+  ensureFileSchema, readFile, deleteFile, isImageMime
+} from "../../../../_lib/files.js";
+
+function contentDisposition(name, inline) {
+  // 中文文件名要用 RFC 5987 的 filename*，否则浏览器存成乱码
+  const ascii = String(name || "file").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const enc = encodeURIComponent(String(name || "file"));
+  return `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${enc}`;
+}
+
+// GET /api/components/:id/files/:fileId  —— 读文件内容
+// 管理员 cookie 或设备令牌（feed:read / 备份令牌）都能取
+export async function onRequestGet({ request, env, params }) {
+  const auth = await resolveAuth(request, env);
+  if (!hasScope(auth, "feed:read")) return json({ error: "无权限" }, { status: 401 });
+
+  await ensureInventorySchema(env);
+  await ensureFileSchema(env);
+
+  const id = toInt(params.id, 0);
+  if (!id) return json({ error: "ID 不合法" }, { status: 400 });
+
+  const file = await readFile(env, params.fileId, id);
+  if (!file) return json({ error: "文件不存在" }, { status: 404 });
+
+  const image = isImageMime(file.mime);
+  return new Response(file.buf, {
+    headers: {
+      "Content-Type": file.mime || "application/octet-stream",
+      "Content-Length": String(file.size || file.buf.byteLength || 0),
+      "Content-Disposition": contentDisposition(file.name, image),
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff"
+    }
+  });
+}
+
+// DELETE /api/components/:id/files/:fileId
+export async function onRequestDelete({ request, env, params }) {
+  const user = await getSessionUser(request, env);
+  if (!user || user.role !== "admin") return json({ error: "无权限" }, { status: 401 });
+
+  await ensureInventorySchema(env);
+  await ensureFileSchema(env);
+
+  const id = toInt(params.id, 0);
+  if (!id) return json({ error: "ID 不合法" }, { status: 400 });
+
+  const ok = await deleteFile(env, params.fileId, id);
+  if (!ok) return json({ error: "文件不存在" }, { status: 404 });
+  return json({ success: true });
+}
