@@ -126,7 +126,7 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
 <body>
 <div class="wrap">
   <header>
-    <h1>🔩 元器件库存<span class="ver">v12 · 2026-12-12</span></h1>
+    <h1>🔩 元器件库存<span class="ver">v13 · 2026-12-12</span></h1>
     <div class="toolbar">
       <a class="btn btn-ghost" href="/admin/">← 后台</a>
       <button class="btn btn-ghost" id="logout">退出</button>
@@ -156,6 +156,8 @@ h1 { font-weight: normal; letter-spacing: 2px; font-size: 20px; color:#4fc3f7; m
         <input type="file" id="fileInput" multiple hidden
           accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain,text/csv,text/markdown,application/zip,application/json">
       </label>
+      <a class="btn btn-ghost" href="/api/health?k=gv7x2p" target="_blank" rel="noopener"
+         title="排查图片/缩略图问题用，只显示计数">诊断</a>
       <button class="btn btn-ghost" id="fileClose">关闭</button>
     </div>
     <div class="hint" id="fileHint"></div>
@@ -544,28 +546,38 @@ async function refreshFiles() {
 async function backfillThumbs() {
   const btn = $("genThumbs");
   if (btn) btn.disabled = true;
+  let done = 0;
+  const fails = [];
   try {
     const d = await api(`/api/components/${fileCid}/files`);
     const todo = (d.files || []).filter(f => isImage(f.mime) && !f.thumb_id);
-    let done = 0;
     for (const f of todo) {
       fileMsgEl.style.color = "#ffd479";
-      fileMsgEl.textContent = `补缩略图 ${done + 1}/${todo.length}：${f.name} …`;
+      fileMsgEl.textContent = `补缩略图 ${done + fails.length + 1}/${todo.length}：${f.name} …`;
       try {
         const base = `/api/components/${fileCid}/files/${encodeURIComponent(f.id)}`;
         const res = await fetch(base + "?raw=1", { credentials: "include" });
-        if (!res.ok) throw new Error("下载原图失败");
+        if (!res.ok) throw new Error("下载原图 HTTP " + res.status);
         const blob = await res.blob();
-        await makeDerivatives(fileCid, f.id, blob, f.name);
+        if (!blob || !blob.size) throw new Error("原图是空的");
+        const errs = await makeDerivatives(fileCid, f.id, blob, f.name);
+        if (errs.length) { fails.push(`${f.name}（${errs[0]}）`); continue; }
         done++;
       } catch (err) {
-        fileMsgEl.style.color = "#ff8f8f";
-        fileMsgEl.textContent = `「${f.name}」补图失败：${err.message}`;
-        return;
+        fails.push(`${f.name}（${err.message}）`);
       }
     }
-    fileMsgEl.style.color = "#8affa8";
-    fileMsgEl.textContent = `✓ 已为 ${done} 张图补好缩略图`;
+    if (fails.length) {
+      fileMsgEl.style.color = "#ff8f8f";
+      fileMsgEl.textContent = `✗ 补好 ${done} 张，失败 ${fails.length} 张：` +
+        fails.slice(0, 2).join("；") + (fails.length > 2 ? " …" : "");
+    } else {
+      fileMsgEl.style.color = "#8affa8";
+      fileMsgEl.textContent = `✓ 已为 ${done} 张图补好缩略图`;
+    }
+  } catch (e) {
+    fileMsgEl.style.color = "#ff8f8f";
+    fileMsgEl.textContent = "补图失败：" + (e.message || e);
   } finally {
     await refreshFiles();
   }
@@ -588,18 +600,24 @@ fileInput.addEventListener("change", async () => {
   const picked = Array.from(fileInput.files || []);
   fileInput.value = "";
   if (!picked.length || !fileCid) return;
+  let derivWarn = "";
   for (const f of picked) {
     fileMsgEl.style.color = "#ffd479";
     fileMsgEl.textContent = `正在处理：${f.name} …`;
-    try { await uploadOne(f); }
+    try {
+      const r = await uploadOne(f);
+      if (r && r.derivFails && r.derivFails.length) derivWarn = derivWarn || `${f.name}（${r.derivFails[0]}）`;
+    }
     catch (err) {
       fileMsgEl.style.color = "#ff8f8f";
       fileMsgEl.textContent = `${f.name} 上传失败：${err.message}`;
       return;
     }
   }
-  fileMsgEl.style.color = "#8affa8";
-  fileMsgEl.textContent = "✓ 上传完成";
+  fileMsgEl.style.color = derivWarn ? "#ffd479" : "#8affa8";
+  fileMsgEl.textContent = derivWarn
+    ? `✓ 上传完成，但缩略图没生成：${derivWarn}`
+    : "✓ 上传完成";
   await refreshFiles();
   await load();
 });
@@ -633,7 +651,7 @@ async function uploadOne(file, cid) {
   if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   // 图片：顺手用同一个压缩结果生成缩略图 / 预览图（失败不影响原图，列表会回落到原图）
   if (isImage(mime) && data.file) {
-    try { await makeDerivatives(target, data.file.id, blob, name); } catch (e) { /* 忽略 */ }
+    data.derivFails = await makeDerivatives(target, data.file.id, blob, name).catch((e) => [e.message]);
   }
   return data;
 }
@@ -676,21 +694,30 @@ function makeSmall(blob, maxSide, maxKB) {
   });
 }
 
-/** 为一张原图补生成缩略图（420px / ≤60KB）和预览图（1100px / ≤320KB） */
+/** 为一张原图补生成缩略图（420px / ≤60KB）和预览图（1100px / ≤320KB）
+ *  返回失败原因数组（空数组 = 全部成功）；不再静默吞掉错误 */
 async function makeDerivatives(cid, srcId, blob, name) {
   const jobs = [
     { variant: "thumb", maxSide: 420, maxKB: 60 },
     { variant: "preview", maxSide: 1100, maxKB: 320 }
   ];
+  const failed = [];
   for (const j of jobs) {
     const small = await makeSmall(blob, j.maxSide, j.maxKB);
-    if (!small) continue;
+    if (!small || !small.size) { failed.push(j.variant + "：缩图失败"); continue; }
     const url = `/api/components/${cid}/files?name=${encodeURIComponent(name)}` +
       `&mime=image/jpeg&variant=${j.variant}&src=${encodeURIComponent(srcId)}`;
     try {
-      await fetch(url, { method: "POST", credentials: "include", body: small });
-    } catch (e) { /* 单张失败不影响其它 */ }
+      const res = await fetch(url, { method: "POST", credentials: "include", body: small });
+      if (!res.ok) {
+        const t = await res.text().catch(() => "");
+        failed.push(j.variant + "：HTTP " + res.status + " " + t.replace(/\s+/g, " ").slice(0, 90));
+      }
+    } catch (e) {
+      failed.push(j.variant + "：" + (e.message || "网络错误"));
+    }
   }
+  return failed;
 }
 
 /** 浏览器端压缩：长边 ≤1400，JPEG 质量从 0.85 往下压，目标是 <900KB */
