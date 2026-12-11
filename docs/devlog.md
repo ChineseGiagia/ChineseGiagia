@@ -5,6 +5,34 @@
 
 ---
 
+## 2026-12-11 22:5x · 第七轮：查「环境变量没生效」的原因，并修正项目名
+
+**做了什么**
+
+1. 用旧弱密码实测线上登录接口（提权 curl POST `https://givera.qzz.io/api/auth/login`，body `{"email":"Givera","password":"*#231651a"}`）→ **HTTP 200 `{"success":true,"role":"admin"}`**，说明环境变量**没生效**。
+2. 让用户发了两张控制台截图，据此定位：
+   - 「设置 → 变量和密钥」里 `ADMIN_EMAIL`、`ADMIN_PASSWORD` 确实都在（类型都是「密钥」，值显示「值已加密」）→ **变量本身没问题**。
+   - 「部署」页显示项目名是 **`givera-pages`**（域 `givera.qzz.io` + `givera-pages.pages.dev`），最新部署是 `main 5a4acc7`（我上一次文档提交，7 分钟前，✅ 成功）。
+3. **根因**：`5a4acc7` 那次构建在我推送时就开始跑了，用户是在**构建开始之后**才加的变量 —— Pages 的函数绑定是**部署时固化**的，加变量不会热更新，所以那次部署里没有 `ADMIN_EMAIL`/`ADMIN_PASSWORD`，登录只能落到代码里的旧账号。
+4. 顺手修正文档里写错的项目名：`docs/00-现状-网站结构.md`、`docs/02-使用-库存与备份.md` 里的「项目 `home`」→ **`givera-pages`**（`home` 是早前 `.wrangler/cache/pages.json` 里的旧记录，`home.pages.dev` 也确认不是本站）。
+
+**为什么**
+
+「变量加好了但旧密码还能登」只有三种可能：名字错、加到预览环境、加完没重新部署。截图排除了前两种，锁定第三种。
+
+**结果**
+
+- 变量内容/类型正确，只差一次**在加变量之后**发生的新部署。
+- 项目名订正为 `givera-pages`。
+
+**下一步**
+
+1. 本次提交会触发一次新构建（等价于点「重新部署」），构建完成后环境变量才真正注入。
+2. 构建完成后再测旧密码 → 期望 **401**；然后用新密码登录 → 期望进 `/admin/`。
+3. 两者都确认后，删 `functions/api/auth/login.js` 的 `LEGACY_EMAIL` / `LEGACY_PASSWORD_CODES` 和 `isLegacyAdmin` 分支。
+
+---
+
 ## 2026-12-11 22:3x · 第六轮：线上验证（域名 `givera.qzz.io`，安全项全部通过）
 
 **做了什么**
