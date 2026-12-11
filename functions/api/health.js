@@ -1,8 +1,9 @@
 // 临时自检端点（排查「缩略图补不上 / 图片打不开」用）：
 //   部署后打开 https://givera.qzz.io/api/health?k=gv7x2p
-// 只返回计数和布尔结果，不返回文件名 / 文件内容。修好后可以删掉这个文件。
+// 只返回计数、类型和长度，不返回文件名 / 文件内容。修好后可以删掉这个文件。
 import { json } from "../_lib/auth.js";
 import { nowSec } from "../_lib/inventory.js";
+import { ensureInventorySchema } from "../_lib/inventory.js";
 import { ensureFileSchema, readFile, listFiles, FILE_VARIANTS } from "../_lib/files.js";
 
 const DIAG_KEY = "gv7x2p";
@@ -13,14 +14,42 @@ export async function onRequestGet({ request, env }) {
     return json({ error: "无权限" }, { status: 403 });
   }
 
-  const out = { build: "diag-1" };
+  const out = { build: "diag-2" };
   const errors = [];
   const safe = async (label, fn) => {
     try { return await fn(); }
     catch (e) { errors.push(label + ": " + ((e && e.message) || e)); return null; }
   };
 
+  await safe("ensureInventorySchema", () => ensureInventorySchema(env));
   await safe("ensureFileSchema", () => ensureFileSchema(env));
+
+  // 有哪些表、各多少行
+  out.tables = await safe("tables", async () => {
+    const t = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all();
+    const res = {};
+    for (const r of t.results || []) {
+      const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM "${r.name}"`).first().catch(() => null);
+      res[r.name] = c ? c.n : null;
+    }
+    return res;
+  });
+
+  // components 表里老式 base64 图片的规模
+  out.legacy = await safe("legacy", async () => {
+    const a = await env.DB.prepare("SELECT COUNT(*) AS n FROM components").first();
+    const b = await env.DB.prepare("SELECT COUNT(*) AS n FROM components WHERE image_url IS NOT NULL AND image_url <> ''").first();
+    const c = await env.DB.prepare("SELECT COALESCE(SUM(LENGTH(image_url)), 0) AS n FROM components").first();
+    const d = await env.DB.prepare(
+      "SELECT id, LENGTH(image_url) AS len, SUBSTR(image_url, 1, 40) AS head FROM components WHERE image_url <> '' LIMIT 1"
+    ).first();
+    return {
+      components: a ? a.n : null,
+      withImageUrl: b ? b.n : null,
+      imageUrlChars: c ? c.n : null,
+      sample: d || null
+    };
+  });
 
   out.columns = await safe("columns", async () => {
     const r = await env.DB.prepare("PRAGMA table_info(component_files)").all();
@@ -45,30 +74,35 @@ export async function onRequestGet({ request, env }) {
     return "ok";
   });
 
-  out.limits = await safe("limits", async () => {
-    const { limitFor } = await import("../_lib/files.js");
-    return limitFor(env);
-  });
-
   const sample = await safe("sample", () => env.DB.prepare(
-    "SELECT id, component_id, storage, mime, size FROM component_files " +
-    "WHERE variant = 'orig' AND kind = 'image' ORDER BY created_at DESC LIMIT 1"
+    "SELECT id, component_id, storage, mime, size, data FROM component_files " +
+    "WHERE variant = 'orig' ORDER BY created_at DESC LIMIT 1"
   ).first());
 
   if (sample) {
-    out.sample = { storage: sample.storage, mime: sample.mime, size: sample.size };
+    out.sample = {
+      storage: sample.storage, mime: sample.mime, size: sample.size,
+      dataType: sample.data
+        ? Object.prototype.toString.call(sample.data) + " ctor=" + ((sample.data.constructor && sample.data.constructor.name) || "?")
+        : "null",
+      dataLen: sample.data && typeof sample.data === "object"
+        ? (sample.data.byteLength !== undefined ? sample.data.byteLength : (sample.data.length !== undefined ? sample.data.length : -1))
+        : -1
+    };
     out.readTest = await safe("readTest", async () => {
       const got = await readFile(env, sample.id, sample.component_id);
-      return got ? { bytes: got.buf ? got.buf.byteLength : 0, mime: got.mime } : null;
-    });
-    out.thumbTest = await safe("thumbTest", async () => {
-      const got = await readFile(env, sample.id, sample.component_id, { variant: "thumb" });
-      return got ? { bytes: got.buf ? got.buf.byteLength : 0 } : null;
+      if (!got) return null;
+      const b = got.buf;
+      return {
+        bufType: b ? Object.prototype.toString.call(b) : "null",
+        bufLen: b && typeof b === "object"
+          ? (b.byteLength !== undefined ? b.byteLength : (b.length !== undefined ? b.length : -1))
+          : -1
+      };
     });
     out.listTest = await safe("listTest", async () => {
       const rows = await listFiles(env, sample.component_id);
-      const imgs = rows.filter((r) => String(r.mime || "").startsWith("image/"));
-      return { rows: rows.length, images: imgs.length, withThumb: imgs.filter((r) => r.thumb_id).length };
+      return { rows: rows.length, withThumb: rows.filter((r) => r.thumb_id).length };
     });
   }
 
