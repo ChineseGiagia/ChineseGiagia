@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026120102,
-  "version": "0.0.1-vectortest",
-  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026120102.bin",
-  "size": 65536,
-  "sha256": "b03a3e1e12b699bd2c526e13a0d73f39b761de545f248b3d5faac391ad3b8d97",
-  "sig": "MEUCIQC1ksvn/JnzYaNmGfgFPIcDdx6ieytCoAMoCwKTDev5eAIgUojAp9r/Ae2TYJawFpb7OXCpo6WgNF6hDoilJQ8EMhY=",
+  "build": 2026121202,
+  "version": "1.1.0",
+  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026121202.bin",
+  "size": 2456384,
+  "sha256": "02065b79b315e2bebac11378d79932dfeb3803017255cd72f2c6c825592676da",
+  "sig": "MEQCIE9gik+ogELH+ZTEKGCmJoBjEsiySydfR/LrJYMuNP9YAiA1cTaozcEd1vU4jPF4f0gAbmFjK8jb57MbtJ9ASTzb2g==",
   "min_build": 0,
   "mandatory": false,
-  "notes": "TEST VECTOR: staging only, signed with real key; do not flash to devices"
+  "notes": "S3 OTA end-to-end test: TLS CA + ECDSA verify + dual slot"
 }
