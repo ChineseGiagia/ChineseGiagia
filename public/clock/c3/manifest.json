@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "c3",
-  "build": 2026121205,
+  "build": 2026121206,
   "version": "1.0.0",
-  "url": "https://givera.qzz.io/clock/c3/firmware/2026121205.bin",
+  "url": "https://givera.qzz.io/clock/c3/firmware/2026121206.bin",
   "size": 1328576,
-  "sha256": "803e20c545565446bb0839cd3f67d0a438af395932923fd8f4e50046e9efdc8d",
-  "sig": "MEUCIQCbx4luanckCcdHhYKJiGBsfhKoZIOVWZtnSJQge7Tv4gIgYLunjYEYrN/fYtI8Y/np53vUmCAgWMFC+surKt17sYM=",
+  "sha256": "6ecadc9847cba4dd5e476fd1fb49505022fd17ba3ae271bd0df70c266b420a04",
+  "sig": "MEUCIQCIwbP4tU8h31/PsAu7gAB1wqXRIdRRNBAyQxy6Bw4TNAIgDk0sCRhiz7S7Shr9z8PugQGn88KJxQSuMl4q14N59nc=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "C3 OTA progress UI live test: download/install/overall bars, speed/ETA, separate up-to-date vs failed; loopTask stack 40KB"
+  "notes": "测试版：仅版本号提升，用于现场验证 OTA 下载/安装/总进度三条进度条，无功能改动"
 }
