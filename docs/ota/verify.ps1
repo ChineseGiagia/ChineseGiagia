@@ -193,7 +193,9 @@ if ($man) {
 
   # -------------------------------------------------------------- 7. 404
   Check '不存在的固件返回 404（不是 200 HTML）' {
-    $probe = "https://$hostName$basePath/$Device/firmware/0-does-not-exist.bin"
+    # 用随机文件名：固定名字一旦被 CDN 缓存成 200（历史 bug 留下的脏缓存），之后永远「返回了 200」，测不准
+    $rand = [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $probe = "https://$hostName$basePath/$Device/firmware/0-does-not-exist-$rand.bin"
     $hdr = TempPath; $body = TempPath
     try {
       $r = DoCurl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', $probe)

@@ -7,6 +7,24 @@
 
 ---
 
+## 2026-12-12 17:4x~18:0x · 第十八轮：Pages OTA 真机式验收（staging 假固件跑通 8 项）
+
+**做了什么**：生成两个假固件（s3 64KiB / build 2026120100、c3 40KiB / build 2026120101，签名填 `TEST-ONLY-NOT-A-REAL-SIGNATURE`，notes 写明"禁止上线"），用 `publish-pages.ps1 -Env staging` 各发一次，然后跑 `verify.ps1 -Env staging` 八项。
+
+**结果**：c3 8/8 全过 ✅（DNS/TLS/manifest json+no-store/字段/HEAD 长度/Range 206/整包 SHA/404 JSON）。s3 7/8——最后一项 404 探针因为这**个固定 URL 之前被缓存成 200**（见下），换成随机文件名后通过。
+
+**这一轮暴露并修掉的 4 个真问题（都写进 README §13 了）**
+1. **manifest 缺失时返回 200 HTML**：`_headers` 把 `content-type` 改成了 `application/json`，中间件的 `text/html` 判断失效。→ 改成**直接读响应流前 64 字节嗅探** `<html>`；实测 middleware 里 `content-length` 恒为 `-1`，长度判断也不可用。
+2. **`_headers` 路径中间的 `*` 不生效**：`/clock/*/firmware/*` 实测没套上（固件响应头没变），改成 `/clock/s3/firmware/*`、`/clock/c3/firmware/*`、staging 同理共 8 条明确规则，固件响应立刻变成 `octet-stream + immutable + 正确 Content-Length`。
+3. **`verify.ps1` 的 `Curl` 函数名撞了 PowerShell 内置别名**（`curl` = `Invoke-WebRequest`，别名优先级高于函数）→ 报"Object[] 转 Uri 失败"。函数改名为 `DoCurl`。
+4. **`publish-pages.ps1` 成功也 exit 1**：`git push` 把进度写 stderr，在 `$ErrorActionPreference='Stop'` 下被当致命错误。→ git 调用加 `2>&1` 并临时 `EAP='Continue'`；顺带修了 `-NoPush` 分支和 `.tmp/` 忽略。
+
+**其他事实**：GitHub 的 `github.com` 域名一度被解析到假 IP（`20.247.166.64`）导致 `git push` 全部超时，等解析恢复正常（`20.205.243.166`）后重推成功；这期间 `api.github.com` 一直正常。
+
+**提交**：`1e47751`（Pages 基础设施）→ `a1c7687`（嗅探+_headers 明确规则+脚本 exit 修复）→ `82fc332`（诊断头）→ `fdc6f8a`（去诊断头）→ 本轮再加假固件与验证修复。
+
+**下一步**：把 staging 结果发给用户；等他给真固件（`s3/firmware.bin`、`c3/firmware.bin` + build/version/notes + `sign-firmware.ps1` 的签名）就能发 prod。
+
 ## 2026-12-12 17:3x · 第十七轮：OTA 换免费方案 —— 改用现有 Cloudflare Pages（不绑卡、不建桶）
 
 **背景**：用户明确说 R2 要绑银行卡做不到，要免费且简单的方案；固件只有 2.4MB / 1.1MB，不需要对象存储。

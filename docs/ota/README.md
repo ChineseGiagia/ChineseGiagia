@@ -433,3 +433,6 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 7. **固件 URL 复用**：设备/CDN 缓存旧字节 → 永远升不上去。build 号进路径，永不覆盖。
 8. **s3/c3 manifest 共用路径**：S3 替 C3 转发固件时也要能 GET C3 的文件——路径按设备分目录即可，**不要**做"只有 C3 能下"的限制（你的需求里已写明）。
 9. **Pages 单文件 25MiB**：固件超过 25MiB（比如带文件系统的合并镜像）会被静默截断/构建失败，发布脚本会直接拒绝；需要更大文件时改用 R2。
+10. **`_headers` 里路径中间的 `*` 不可靠**（2026-12-12 实测 `/clock/*/firmware/*` 不生效）：写成 `/clock/s3/firmware/*` 这种「确定前缀 + 末尾通配」的明确规则，别指望一个 `*` 同时吃掉设备和文件名两段。
+11. **middleware 里拿不到 `content-length`**（实测恒为 `-1`）：判断"是不是回退的 index.html"不能看长度、也不能看 `content-type`（`_headers` 会强行改写），只能读响应流前 64 字节嗅探。见 `functions/_middleware.js` 的 `/clock*` 分支。
+12. **404 探针用固定文件名会被 CDN 缓存污染**：一旦某个 URL 被缓存成 200 HTML（哪怕后来代码修好了），同一个 URL 永远返回 200。`verify.ps1` 已改用随机文件名；线上清理旧缓存只能靠换 URL 或 CF 后台 Purge。
