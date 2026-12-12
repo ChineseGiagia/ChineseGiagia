@@ -7,6 +7,24 @@
 
 ---
 
+## 2026-12-12 20:5x · 第二十一轮：服务器侧验收嵌入式发布的 S3/C3 正式固件（只验不发）
+
+**背景**：嵌入式侧已通过 `publish-pages.ps1` 自行发布并推送到 `ChineseGiagia` 仓库（s3 build `2026121203` / c3 build `2026121202`，prod + staging 都有），要求我 **git pull 后只做服务器侧确认**，禁止重复发布/覆盖同名 build。
+
+**做了什么**
+1. `git pull`：拉到 `f142c8f…0c57eb0` 共 6 个发布提交（staging→prod 顺序正确），确认没有同名 build 被覆盖。
+2. **本地四份 manifest 全量校验**（prod/staging × s3/c3）：`device`、`schema=1`、`size` 与 `.bin` 实际字节数一致、`sha256` 实算一致、`url` 指向本环境本设备本 build；用 `docs/ota/keys/ota-public.pem` 按 Mode A 对 `ASCII(lowercase_hex(sha256))` 逐份 `openssl dgst -verify` → 4/4 `Verified OK`。manifest 均为 UTF-8 无 BOM、以 `{` 开头、LF 结尾（固件解析安全）。
+3. **构建状态**：HEAD `0c57eb0` 的 GitHub check-run `completed / success`（Pages 已部署完）。
+4. **线上验收**：`verify.ps1 -Env prod` 两台各 **8/8** 通过——IPv4 A 记录、TLS 链（GlobalSign ECC Root CA - R4，剩 64 天）、manifest `200 + application/json + no-store`、字段、固件 HEAD、`Range → 206`、整包 SHA、未知 build `404`。
+5. **手工核对关键头**：prod 固件 `Content-Length` = 2456752 / 1326592（与 manifest 完全相等）、`application/octet-stream`、`Accept-Ranges: bytes`、`immutable`、**无 `Content-Encoding`**；`Range: bytes=0-255` → `206` + `Content-Range: bytes 0-255/2456752` + 实际收到 256 字节；线上 manifest 字节与小写 sha 均与仓库一致；staging 两设备 manifest/固件均 `200`。
+6. 除验证外**未做任何发布动作**（没跑 publish、没改 build、没删文件）。
+
+**结论**：服务器侧交付合格，可交给真机刷写验证。
+
+**下一步**：等真机 OTA 结果（含 A/B 回滚、Range 断点续传、ESP-NOW 转发 C3）。
+
+---
+
 ## 2026-12-12 18:2x · 第二十轮：给固件 AI 的交接物固定成「唯一一个文件」
 
 **背景**：用户要求「发给固件 AI 的东西固定在一个文件里、固定位置固定名字」，并且每次改动后要能直接给出地址；不想每轮到处找文件。
