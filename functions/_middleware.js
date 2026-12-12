@@ -31,13 +31,12 @@ export async function onRequest(context) {
   if (isOta) {
     const otaRes = await next();
     if (otaRes.status === 200 && otaRes.body) {
-      // 注意：public/_headers 会把 content-type 强行改成 application/json 或 octet-stream，
-      // 而且 CDN/Pages 给 Functions 的响应里 content-length 不一定存在 —— 两者都不能作为判据。
-      // 这里直接读响应流的头 64 字节判断是不是回退的 index.html。
+      // 注意（都是实测踩出来的）：
+      //   1) public/_headers 会把 content-type 强行改成 application/json 或 octet-stream，不能当判据；
+      //   2) 在 middleware 里拿到的响应没有 content-length（实测恒为 -1），也不能当判据。
+      // 所以只能直接读响应流的前 64 字节，判断是不是回退的 index.html。
       const ct = (otaRes.headers.get("content-type") || "").toLowerCase();
-      const len = Number(otaRes.headers.get("content-length") || "-1");
       let isHtml = ct.startsWith("text/html");
-      let sniffed = "skip";
       if (!isHtml) {
         try {
           const reader = otaRes.clone().body.getReader();
@@ -46,13 +45,8 @@ export async function onRequest(context) {
           if (first && first.value && first.value.length) {
             const head = new TextDecoder("utf-8").decode(first.value.subarray(0, 64));
             isHtml = /^\s*<(?:!doctype|html|head|body|!--)/i.test(head);
-            sniffed = isHtml ? "html" : "data";
-          } else {
-            sniffed = "empty";
           }
-        } catch (e) {
-          sniffed = "err:" + (e && e.message ? e.message : "x");
-        }
+        } catch {}
       }
       if (isHtml) {
         return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
@@ -63,9 +57,6 @@ export async function onRequest(context) {
           }
         });
       }
-      const out = new Headers(otaRes.headers);
-      out.set("X-Ota-Dbg", "ct=" + ct + ";len=" + len + ";sniff=" + sniffed);
-      return new Response(otaRes.body, { status: 200, headers: out });
     }
     return otaRes;
   }
