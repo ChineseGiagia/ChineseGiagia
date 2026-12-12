@@ -25,6 +25,10 @@ $ErrorActionPreference = 'Continue'
 $script:Root = $PSScriptRoot
 $cfg = Get-Content -LiteralPath (Join-Path $script:Root 'ota.config.json') -Raw -Encoding utf8 | ConvertFrom-Json
 $hostName = $cfg.environments.$Env.host
+$basePath = $cfg.environments.$Env.basePath
+if ([string]::IsNullOrWhiteSpace([string]$basePath)) { $basePath = '/clock' }
+if (-not $basePath.StartsWith('/')) { $basePath = '/' + $basePath }
+while ($basePath.Length -gt 1 -and $basePath.EndsWith('/')) { $basePath = $basePath.Substring(0, $basePath.Length - 1) }
 $results = New-Object System.Collections.ArrayList
 
 function Check([string]$name, [scriptblock]$body) {
@@ -64,7 +68,7 @@ function Headers([string]$file) {
 function TempPath([string]$ext = '.tmp') { Join-Path ([IO.Path]::GetTempPath()) ('otav-' + [guid]::NewGuid().ToString('N') + $ext) }
 
 Write-Host ""
-Write-Host "OTA 验证：$Env -> https://$hostName  (device=$Device)" -ForegroundColor Cyan
+Write-Host "OTA 验证：$Env -> https://$hostName$basePath  (device=$Device)" -ForegroundColor Cyan
 Write-Host ""
 
 # ---------------------------------------------------------------- 1. DNS
@@ -108,7 +112,7 @@ $manBody = $null
 $manifestOk = Check 'manifest：200 / json / no-store' {
   $hdr = TempPath; $body = TempPath '.json'
   try {
-    $r = Curl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', "https://$hostName/clock/$Device/manifest.json")
+    $r = Curl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', "https://$hostName$basePath/$Device/manifest.json")
     if ($r.code -ne 200) { throw "HTTP $($r.code)" }
     $h = Headers $hdr
     if ($h['content-type'] -notlike 'application/json*') { throw "Content-Type=$($h['content-type'])" }
@@ -189,7 +193,7 @@ if ($man) {
 
   # -------------------------------------------------------------- 7. 404
   Check '不存在的固件返回 404（不是 200 HTML）' {
-    $probe = "https://$hostName/clock/$Device/firmware/0-does-not-exist.bin"
+    $probe = "https://$hostName$basePath/$Device/firmware/0-does-not-exist.bin"
     $hdr = TempPath; $body = TempPath
     try {
       $r = Curl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', $probe)

@@ -1,0 +1,23 @@
+# OTA 只读静态文件的响应头（Cloudflare Pages 免费方案）
+# 生产路径 /clock/*，预发路径 /clock-staging/*
+# 说明：manifest 必须 no-store；固件必须长缓存 + immutable；.bin 不能被压缩、不能改 Content-Type
+
+/clock/*/manifest.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock-staging/*/manifest.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock/*/firmware/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: application/octet-stream
+  Access-Control-Allow-Origin: *
+
+/clock-staging/*/firmware/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: application/octet-stream
+  Access-Control-Allow-Origin: *

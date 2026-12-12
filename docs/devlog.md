@@ -7,6 +7,36 @@
 
 ---
 
+## 2026-12-12 17:3x · 第十七轮：OTA 换免费方案 —— 改用现有 Cloudflare Pages（不绑卡、不建桶）
+
+**背景**：用户明确说 R2 要绑银行卡做不到，要免费且简单的方案；固件只有 2.4MB / 1.1MB，不需要对象存储。
+
+**先查清楚的事实（都是实测）**
+1. 本站在 Cloudflare Pages 上，真实静态资源响应头没问题：`/logo.jpg` → `Content-Length: 27590` + `Accept-Ranges: bytes` + `Cache-Control`，所以 Pages 能给设备需要的精确长度和 Range。
+2. **但是**：本站对任意不存在的路径（连 `/deep/random/nope.bin` 都）返回 **200 + index.html**，这就是 `_redirects` 之外的回退行为 —— 设备若拿 HTML 当固件会 SHA 失败，且分不清"丢包/不存在"。必须由代码兜底成 404。
+3. `givera.qzz.io` 证书链实测（`verify.ps1 -CertOnly`）：TLS 1.3，剩 64 天，根 = `GlobalSign ECC Root CA - R4` —— 与仓库里已导出的根证书一致，**不用再申请证书**。
+4. 仓库里原本没有 `public/_redirects`、`public/_headers`、`public/404.html`，也没有 `functions/[[path]].js`；Pages 的 `_redirects` 对 404 状态码支持不确定，所以兜底选择写 middleware 而不是 redirects。
+
+**做了什么（改动）**
+| 文件 | 改动 |
+| --- | --- |
+| `public/_headers`（新增） | manifest → `no-store` + `application/json; charset=utf-8`；固件 → `max-age=31536000, immutable` + `application/octet-stream`；覆盖 `/clock/*` 与 `/clock-staging/*` 两套路径 |
+| `functions/_middleware.js` | 新增 `/clock*` 分支：`next()` 拿到 200 且 `content-type` 是 `text/html` 时改返回 **404 JSON**；真实文件原样放行（不包 `new Response`，避免影响 Content-Length/Range） |
+| `docs/ota/publish-pages.ps1`（新增） | 校验固件（空文件/超 25MiB 拒绝）→ SHA-256 → 严格按契约字段顺序手写 manifest 并自检 → 备份旧 manifest 到 `docs/ota/backups/<env>/<device>/` → 拷进 `public/` → 只留最近 `keepBuilds` 个 build → `git commit` + `git push`；支持 `-DryRun` / `-NoPush` |
+| `docs/ota/ota.config.json` | 改 `backend: "pages"`；`environments.staging/prod` 换成 `givera.qzz.io` + `basePath`（`/clock-staging`、`/clock`）；R2 配置降级为 `r2` 可选块 |
+| `docs/ota/verify.ps1` | 支持 `basePath`（从 config 读），不再把 `/clock/` 写死；打印的地址也带上 basePath |
+| `docs/ota/README.md` | §0 结论表改成 Pages 免费方案；§1 URL 换成 `givera.qzz.io/clock/...`；§2 选型表重写（Pages ✅ 采用 / R2 🟡 可选升级）；新增 §4「部署 A：Pages 三步发布」；原 R2 章节降为 §4b；§6 证书实测结果更新；§10 测试命令改成 `$B` 变量 + `/clock-staging`；§12 清单、§13 常见坑补 Pages 专属两条 |
+| `docs/ota/handoff-firmware.md` | 升 **CONTRACT-1.1**：基址改 `https://givera.qzz.io`，预发 `/clock-staging/`；角色表改为"人不用再动 Cloudflare"；证书/验签/字段**完全不变**（设备只改一个常量） |
+
+**验证**（本机，已通过）
+- `publish-pages.ps1` 语法解析 OK；`-DryRun` 用 64KB 假固件跑通，生成的 manifest 字段顺序/格式与契约模板逐字节一致（2 空格缩进、11 字段、`mandatory` 布尔）。
+- `_middleware.js` 过 `node --check`。
+- `verify.ps1 -Env staging -CertOnly`：DNS PASS（104.21.46.130 / 172.67.139.8）+ TLS 链 PASS（根 R4，剩 64 天）。
+
+**下一步**：推送后用假固件（build 2026120100，小于现固件 build，设备不会误升）发一次 staging，跑 `verify.ps1 -Env staging` 7 项，确认 Pages 下 404/Content-Length/Range/no-store 全部符合预期。
+
+**给固件 AI 的变更**：基址 `https://ota.qzz.io` → `https://givera.qzz.io`（路径 `/clock/...` 不变），其余契约不动。
+
 ## 2026-12-12 17:2x · 第十六轮：明确「双 AI 分工」，把固件端契约抽成 handoff 文档
 
 **背景**：用户说明这个项目由两个 AI 协作——**我负责网页/服务器侧**，另一个 AI 负责 **S3/C3 嵌入式固件**；他要求我以后每条消息都分清「对人说的」和「对固件 AI 说的」。

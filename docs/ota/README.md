@@ -3,7 +3,9 @@
 > 目标：两台设备在能上网时自己去拉 `manifest.json` 和 `.bin`，服务器只读、无鉴权、无推送、无后台。
 > 本文给**明确推荐**、**可落地配置**、**可执行脚本**，并逐条回答你的 10 个问题。
 >
-> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1）＋ [manifest.schema.json](manifest.schema.json)。本文偏服务器侧，契约以那份为准。
+> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1.1）＋ [manifest.schema.json](manifest.schema.json)。本文偏服务器侧，契约以那份为准。
+>
+> **2026-12-12 变更**：托管改成**现有的 Cloudflare Pages 站点**（免费、不绑银行卡），基址 `https://givera.qzz.io`，路径仍为 `/clock/...`。R2 方案保留为"以后可选升级"（§4b）。
 
 ---
 
@@ -11,12 +13,12 @@
 
 | 问题 | 答案 |
 |---|---|
-| 用什么托管 | **Cloudflare R2 + 自定义域名**（主推）；Nginx VPS 次选；Cloudflare Pages / GitHub Pages / 普通虚拟主机**不要用** |
-| 为什么 | R2 免流量费、对象不可变、发一次 URL 永久不变、支持 Range、自带 IPv4 A、自带证书链；Pages 是"站点托管"，不能保证 `.bin` 精确字节长度和长缓存 |
-| 域名 | 单独一个子域名 `ota.qzz.io`（**不要**和网站 `givera.qzz.io` 共用，避免 WAF/缓存策略互相干扰） |
-| 根证书 | 先按 §6 实测；Cloudflare 默认链大概率是 `GlobalSign ECC Root CA - R4`（本仓库已导出 [certs/globalsign-ecc-root-r4.pem](certs/globalsign-ecc-root-r4.pem)） |
+| 用什么托管 | **Cloudflare Pages 静态文件**（就放在本仓库 `public/clock/`）——免费、**不用绑银行卡**、复用现有域名 `givera.qzz.io`；R2 降级为"以后可选升级" |
+| 为什么 | 固件只有 2.4MB / 1.1MB，远低于 Pages 单文件 25MiB 上限；Pages 是 CDN 静态托管，能给 `.bin` 精确 `Content-Length`、`Accept-Ranges: bytes`、Range 206，响应头可用 `_headers` 精确控制；每次发布是**整站原子替换**，新部署就绪前旧版本一直可下载 |
+| 域名 | `https://givera.qzz.io/clock/...`（生产）、`https://givera.qzz.io/clock-staging/...`（预发）。**证书不用再申请**，现成站点证书根就是 `GlobalSign ECC Root CA - R4`（本仓库已导出） |
+| 必须配的前提 | ① `public/_headers` 控制缓存/类型；② `functions/_middleware.js` 兜底：`/clock*` 下不存在的文件一律返回 **404 JSON**（本站默认会把未知路径回退成 200 的 index.html，设备会把 HTML 当固件）；③ 固件进 git（3 个 build 约 10MB） |
 | 固件签名 | 必须做。ECDSA P-256 离线签，设备验签后再刷（`sig` 字段） |
-| 发布脚本 | [publish.ps1](publish.ps1)（R2 版）/ [nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版），先 `-Env staging` 再 `-Env prod` |
+| 发布脚本 | [publish-pages.ps1](publish-pages.ps1)（Pages 版，**当前用它**）；[publish.ps1](publish.ps1)（R2 版，可选）；[nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版） |
 
 ---
 
@@ -35,10 +37,14 @@ S3→C3 转发┘                    └─ GET /clock/c3/manifest.json / firmwa
 ### URL（永久不变）
 
 ```
-https://ota.example.com/clock/s3/manifest.json
-https://ota.example.com/clock/s3/firmware/2026121201.bin
-https://ota.example.com/clock/c3/manifest.json
-https://ota.example.com/clock/c3/firmware/2026121202.bin
+# 生产
+https://givera.qzz.io/clock/s3/manifest.json
+https://givera.qzz.io/clock/s3/firmware/2026121201.bin
+https://givera.qzz.io/clock/c3/manifest.json
+https://givera.qzz.io/clock/c3/firmware/2026121202.bin
+
+# 预发（同一套规则，路径换成 /clock-staging/，验证通过再发生产）
+https://givera.qzz.io/clock-staging/s3/manifest.json
 ```
 
 ---
@@ -47,18 +53,31 @@ https://ota.example.com/clock/c3/firmware/2026121202.bin
 
 | 方案 | 结论 | 坑 |
 |---|---|---|
-| **Cloudflare R2 + 自定义域名** | ✅ **推荐** | ① 自定义域名**默认只缓存部分类型，`.bin` 不在默认名单**，必须加 Cache Rule「Cache Everything」才走 CDN 缓存（不加也能用，只是每次都回 R2，速度略慢）；② 对象元数据（Content-Type / Cache-Control）必须在**上传时**设置，事后改要重传；③ `r2.dev` 子域名仅供开发、有限速，**生产必须绑自定义域名**；④ 自定义域名需要该 zone 的 DNS 记录（CNAME 到 R2 目标）。 |
-| Cloudflare Pages | ❌ 不建议 | ① 构建产物是"网页资产"，`.bin` 的 Content-Type/Content-Length 不可靠；② 有 SPA 回退，错误路径可能回 HTML 200（你明确禁止）；③ 每次部署会重建 `_headers`，容易把 OTA 路径规则弄丢；④ 免费版有单文件大小上限（25MB），够了但无必要。 |
+| **Cloudflare Pages（本仓库静态文件）** | ✅ **当前采用** | ① 免费、**不绑银行卡**，复用现有域名和证书；② 必须补两样东西才安全：`public/_headers`（控制缓存/类型）和 `functions/_middleware.js` 里的 `/clock*` 404 兜底——否则本站会把不存在的路径回退成 **200 的 index.html**（已实测）；③ 单文件 25MiB、单站 2 万文件上限（2.4MB 固件完全够）；④ 固件进 git，仓库会变大（保留 3 个 build 约 10MB）；⑤ 每次发布 = 一次整站构建，约 1~2 分钟。 |
+| **Cloudflare R2 + 自定义域名** | 🟡 可选升级 | ① 免费额度够用，但**开通要绑银行卡**（用户明确排除）；② 自定义域名默认不给 `.bin` 走缓存，要加 Cache Rule；③ 对象元数据（Content-Type / Cache-Control）必须在**上传时**设置，事后改要重传；④ `r2.dev` 子域名仅开发用，生产必须绑自定义域名。**等以后愿意绑卡再切，脚本已备好。** |
 | 自己的 Nginx VPS | 🟡 次选 | ① 要自己管证书续期（certbot）；② 带宽/流量自己扛（两台设备、2.5MB/次、频率低 → 完全够，1 核 1G 机器绰绰有余）；③ 必须确认 `gzip off`、`Accept-Ranges`、404 不回 HTML。 |
 | 普通虚拟主机 / 对象存储（S3、OSS） | 🟡 可用但麻烦 | 虚拟主机常有"防盗链/压缩/错误页 200"默认行为；对象存储的 URL 带签名或地域，设备端证书链不统一。 |
 
-**最终推荐**：R2 绑定 `ota.qzz.io`；不碰网站域名所在的 WAF 规则。只有想完全自控（比如国内访问速度）才上 VPS。
+**最终推荐**：就用现有的 Cloudflare Pages（`givera.qzz.io/clock/`），零成本、零新账号、证书和 IPv4 都是现成的；R2 只在"不想把固件放进 git"或需要大文件时再开。
 
 ---
 
 ## 3. 目录结构 & manifest
 
-### R2 桶内对象
+### Pages 站点里的路径（当前方案）
+
+```
+public/clock/s3/manifest.json
+public/clock/s3/firmware/2026121201.bin
+public/clock/c3/manifest.json
+public/clock/c3/firmware/2026121202.bin
+public/clock-staging/...            ← 预发，结构和 clock/ 一模一样
+public/_headers                     ← 响应头规则（进仓库）
+```
+
+本地备份：`docs/ota/backups/<env>/<device>/manifest-<build>-<时间>.json`；旧的 `.bin` 超出 3 个后只留在 git 历史里。
+
+### R2 桶内对象（可选方案，绑卡后才用）
 
 ```
 clock/s3/manifest.json
@@ -81,7 +100,7 @@ clock/c3/history/2026121202.json
   "device": "s3",
   "build": 2026121201,
   "version": "1.1.1",
-  "url": "https://ota.example.com/clock/s3/firmware/2026121201.bin",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026121201.bin",
   "size": 2439305,
   "sha256": "64位小写十六进制",
   "sig": "base64(ECDSA P-256 / SHA-256 / DER)",
@@ -97,7 +116,40 @@ clock/c3/history/2026121202.json
 
 ---
 
-## 4. 部署 A：Cloudflare R2（主推）
+## 4. 部署 A：Cloudflare Pages（免费、不绑卡，当前采用）
+
+同一个站点仓库、同一个域名，**什么都不用新开**。仓库里需要这三样：
+
+| 文件 | 作用 |
+|---|---|
+| `public/_headers` | manifest → `no-store`、`application/json; charset=utf-8`；固件 → `immutable`、`application/octet-stream` |
+| `functions/_middleware.js` 的 `/clock*` 分支 | 不存在的路径返回 **404 JSON**（本站默认会回退成 200 的 index.html，实测 `/deep/random/nope.bin` 也是 200 HTML） |
+| `public/clock/`、`public/clock-staging/` | 固件和 manifest 的实际存放目录 |
+
+发布三步：
+
+```powershell
+cd docs\ota
+
+# 1) 先发预发（固件、build、版本、备注、签名由固件 AI 提供）
+.\publish-pages.ps1 -Env staging -Device s3 -FirmwarePath E:\fw\s3.bin `
+    -Build 2026121201 -Version 1.1.1 -Signature "<base64>" -Notes "修复录像停止问题"
+
+# 2) 等 1~2 分钟 Pages 自动构建完，再跑验证（7 项全绿才继续）
+.\verify.ps1 -Env staging -Device s3
+
+# 3) 同样命令把 -Env 换成 prod
+```
+
+`publish-pages.ps1` 做的事：校验固件（空文件/超 25MiB 直接拒绝）→ 算 SHA-256 → 按契约字段顺序生成 manifest 并自检 → 备份旧 manifest → 拷进 `public/` → 只保留最近 `keepBuilds`（默认 3）个 build → `git commit` + `git push`。
+
+**原子性与回滚**：Pages 新部署就绪前的请求全部由旧部署应答，不会出现"manifest 已指向新固件、固件还没传上去"的中间态。回滚 = `git revert <发布提交>` 再 push，或把 `backups/` 里的旧 manifest 拷回 `public/` 重发。
+
+**已知局限**：单文件 25MiB（固件 2.4MB，没问题）；固件进 git（3 个 build 约 10MB）；每次发布整站构建 1~2 分钟。要绕开这些再升级到 R2（§4b）。
+
+---
+
+## 4b. 部署 A2（可选升级）：Cloudflare R2
 
 ### 4.1 建桶 + 绑域名
 
@@ -210,7 +262,7 @@ sudo certbot renew --dry-run
 
 ```bash
 # Linux / macOS / WSL / Git Bash
-openssl s_client -connect ota.qzz.io:443 -servername ota.qzz.io -showcerts </dev/null 2>/dev/null |
+openssl s_client -connect givera.qzz.io:443 -servername givera.qzz.io -showcerts </dev/null 2>/dev/null |
   sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' > chain.pem
 openssl crl2pkcs7 -nocrl -certfile chain.pem | openssl pkcs7 -print_certs -noout
 # 看最后一张（自签根）的 subject/issuer，那就是 ESP32 要内置的根
@@ -221,8 +273,8 @@ openssl crl2pkcs7 -nocrl -certfile chain.pem | openssl pkcs7 -print_certs -noout
 .\verify.ps1 -Env prod -Device s3 -CertOnly
 ```
 
-**本机实测结果**（2026-12-12，`givera.qzz.io`）：`CN=givera.qzz.io` ← `CN=WE1/O=Google Trust Services` ← **`GlobalSign ECC Root CA - R4`**（自签，NotAfter 2027-02-15）。
-Cloudflare 同一账号的域名通常共用这条链，所以 `ota.qzz.io` 大概率一致——**上线后务必用 §6.1 再实测一次**，因为 Cloudflare 的链是"EC 优先/按客户端能力下发"，会随账号策略变化。
+**本机实测结果**（2026-12-12，`givera.qzz.io`，也就是 OTA 实际用的域名）：`CN=givera.qzz.io` ← `CN=WE1/O=Google Trust Services` ← **`GlobalSign ECC Root CA - R4`**（自签，NotAfter 2027-02-15）。2026-12-12 用 `verify.ps1 -CertOnly` 复核：TLS 1.3，剩余 64 天，根 = `GlobalSign ECC Root CA - R4`。
+OTA 直接用这个站点的证书，**不需要再申请新证书**；但 Cloudflare 的链是"按客户端能力下发"的，换域名/换策略后务必用 §6.1 再实测一次。
 
 根证书已导出：[certs/globalsign-ecc-root-r4.pem](certs/globalsign-ecc-root-r4.pem)（直接内置到固件）。
 
@@ -236,7 +288,7 @@ WiFiClientSecure client;
 client.setCACert(OTA_ROOT_CA);             // 只使用内置根，不做 setInsecure()
 client.setTimeout(15000);
 HTTPClient http;
-http.begin(client, "https://ota.qzz.io/clock/s3/manifest.json");
+http.begin(client, "https://givera.qzz.io/clock/s3/manifest.json");
 // 必须校验：http.GET()==200 && Content-Type 含 json && 设备侧 JSON 字段合法
 ```
 
@@ -310,33 +362,34 @@ mbedtls_pk_verify(pk, MBEDTLS_MD_SHA256, digest, 32, der, der_len);
 ## 10. 测试命令（问题 9）
 
 ```bash
-# staging：先 HEAD
-curl -sSI https://staging-ota.qzz.io/clock/s3/firmware/2026121201.bin
-# 期望：HTTP/2 200 / content-length: 2439305 / content-type: application/octet-stream /
+B=https://givera.qzz.io/clock-staging     # 生产换成 .../clock
+
+# 固件 HEAD
+curl -sSI $B/s3/firmware/2026121201.bin
+# 期望：HTTP/2 200 / content-length: <与 manifest.size 一致> / content-type: application/octet-stream /
 #       cache-control: public, max-age=31536000, immutable / accept-ranges: bytes / 没有 content-encoding
 
 # manifest：必须 no-store，且不是 HIT
-curl -sSI https://staging-ota.qzz.io/clock/s3/manifest.json | grep -Ei 'HTTP/|cache-control|cf-cache-status|content-type'
-curl -sS  https://staging-ota.qzz.io/clock/s3/manifest.json | python3 -m json.tool
+curl -sSI $B/s3/manifest.json | grep -Ei 'HTTP/|cache-control|cf-cache-status|content-type'
+curl -sS  $B/s3/manifest.json | python3 -m json.tool
 
-# 整包下载 + SHA-256
-curl -sS -o fw.bin https://staging-ota.qzz.io/clock/s3/firmware/2026121201.bin
+# 整包下载 + SHA-256（与 manifest.sha256、本地源文件三方一致）
+curl -sS -o fw.bin $B/s3/firmware/2026121201.bin
 sha256sum fw.bin          # Windows: certutil -hashfile fw.bin SHA256
-# 与 manifest.sha256、本地源文件三方一致
 
 # Range
 curl -sS -r 0-255 -o /dev/null -w '%{http_code} %{size_download}\n' \
-  https://staging-ota.qzz.io/clock/s3/firmware/2026121201.bin    # 期望 206 256
+  $B/s3/firmware/2026121201.bin    # 期望 206 256
 
-# 不存在路径必须是 404 且不是 HTML
+# 不存在路径必须是 404 且不是 HTML（本站默认会回退 200 index.html，靠 middleware 兜底）
 curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
-  https://staging-ota.qzz.io/clock/s3/firmware/0000000000.bin    # 期望 404 且 content-type 不是 text/html
+  $B/s3/firmware/0000000000.bin    # 期望 404 application/json
 
 # 证书链
-openssl s_client -connect staging-ota.qzz.io:443 -servername staging-ota.qzz.io -showcerts </dev/null 2>/dev/null | openssl x509 -noout -issuer -subject -dates
+openssl s_client -connect givera.qzz.io:443 -servername givera.qzz.io -showcerts </dev/null 2>/dev/null | openssl x509 -noout -issuer -subject -dates
 ```
 
-Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3 -Firmware .\build\firmware.bin`
+Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 （prod 换 `-Env prod`；只查域名 + 证书链 + 根 CA 用 `-CertOnly`）。
 
 ---
@@ -344,22 +397,23 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3 -Firmware .\b
 ## 11. 规格（问题 10）
 
 两台设备、每个固件 1–2.5MB、升级频率以"天/周"计：
-- **R2**：免费额度 10GB 存储 + 每月 100 万次 Class A + 1000 万次 Class B 操作，完全用不完。带宽不收费（对 CDN 输出）。
+- **Pages（当前）**：免费、不绑卡；单文件 25MiB、单站 2 万文件、每月 500 次构建，全部用不完；带宽不限（CDN 出）。
+- **R2（可选升级）**：免费额度 10GB 存储 + 每月 100 万次 Class A + 1000 万次 Class B 操作，完全用不完。带宽不收费（对 CDN 输出）。
 - **VPS**：1 核 1GB、1Mbps 都够；主要开销是首月装环境。带宽峰值 = 一次下载 2.5MB，几乎瞬发。
 - **并发**：最多 2–3 个同时下载，不需要任何调优。真担心被刷，就加限速/限并发，设备侧本来就有超时重试。
-- **保留**：最近 3 个 build ≈ 7.5MB，可以常年不清。
+- **保留**：最近 3 个 build ≈ 7.5MB（Pages 方案下仓库会多这 7.5MB，可以常年不清）。
 
 ---
 
 ## 12. 落地上线检查清单
 
-- [ ] `ota.qzz.io` A 记录（IPv4）已生效；`verify.ps1` 的 DNS 检查通过
-- [ ] 证书链完整、设备内置根与之匹配（§6）
+- [ ] `givera.qzz.io` 有 IPv4 A 记录（现有网站已经有）；`verify.ps1` 的 DNS 检查通过
+- [ ] 证书链完整、设备内置根与之匹配（§6，当前实测根 = `GlobalSign ECC Root CA - R4`）
 - [ ] `.bin` 的 `Content-Length` 精确、无 `Content-Encoding`、`Accept-Ranges: bytes`
 - [ ] manifest `cache-control: no-store`，`cf-cache-status` 不是 `HIT`
 - [ ] `bytes=0-255` 返回 206
-- [ ] 任意不存在路径返回真 404 且非 HTML
-- [ ] WAF/BFM Skip 规则命中 `/clock/*`（设备 UA 不被挑战）
+- [ ] 任意不存在路径返回真 404 且非 HTML（靠 `functions/_middleware.js` 的 `/clock*` 分支）
+- [ ] 若以后改用独立域名：WAF/BFM Skip 规则命中 `/clock/*`（当前站未开 BFM，设备 UA 不被挑战）
 - [ ] 固件 `sha256` 三方一致（本地/线上/manifest）
 - [ ] `sig` 非空，设备端验签通过
 - [ ] 发布脚本 dry-run + staging 通过后再 prod
@@ -373,8 +427,9 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3 -Firmware .\b
 1. **403 + 五秒盾/挑战页**：BFM 经典版跳不过，只能关或升级（§4.3）。设备收到 HTML 403 会当成"HTTP 协议错误"。
 2. **manifest 被 CDN 缓存住**：设备永远看到旧 build。必须 `no-store`，且确认 `cf-cache-status` 不是 HIT。
 3. **`.bin` 被 gzip**：SHA 对不上、Length 不对。必须关压缩，且看 `content-encoding` 头。
-4. **错误页返回 200 HTML**：设备把网页当固件刷 → 变砖风险。必须 404 + JSON。
+4. **错误页返回 200 HTML**：设备把网页当固件刷 → 变砖风险。必须 404 + JSON。**Pages 方案默认就会这样**（本站对任意未知路径返回 200 index.html），所以 `functions/_middleware.js` 里那段 `/clock*` 兜底不能删。
 5. **证书只给了站点的叶证书**：设备报 `x509 verify failed`。要内置**根**，服务器下发中间证书；ESP32 的 `setCACert` 只放根即可。
 6. **用 r2.dev 域名上线**：限速且非生产；一定绑自定义域名。
 7. **固件 URL 复用**：设备/CDN 缓存旧字节 → 永远升不上去。build 号进路径，永不覆盖。
 8. **s3/c3 manifest 共用路径**：S3 替 C3 转发固件时也要能 GET C3 的文件——路径按设备分目录即可，**不要**做"只有 C3 能下"的限制（你的需求里已写明）。
+9. **Pages 单文件 25MiB**：固件超过 25MiB（比如带文件系统的合并镜像）会被静默截断/构建失败，发布脚本会直接拒绝；需要更大文件时改用 R2。

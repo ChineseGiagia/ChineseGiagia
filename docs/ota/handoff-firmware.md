@@ -1,8 +1,13 @@
-# OTA 固件端交接契约（CONTRACT-1）
+# OTA 固件端交接契约（CONTRACT-1.1）
 
 > 这份文件是**服务器侧（网页 AI）↔ 固件侧（嵌入式 AI）**之间的唯一契约。
 > 服务器侧实现的任何 URL、字段、签名、HTTP 行为，都以本文为准。
-> 契约变化必须升版本号（CONTRACT-2…）并在两边同时公告；服务器侧保证**向后兼容最近 3 个 build**。
+> 契约变化必须升版本号（CONTRACT-1.2…）并在两边同时公告；服务器侧保证**向后兼容最近 3 个 build**。
+>
+> **v1.1 变更（2026-12-12，只改域名/路径，字段和签名完全不变）**：
+> 托管从 Cloudflare R2 改成**现有 Cloudflare Pages 站点**（免费、不绑卡），
+> 基址由 `https://ota.qzz.io` 改为 **`https://givera.qzz.io`**，路径仍是 `/clock/...`；预发改成 `/clock-staging/...`。
+> 设备端只需改一个配置常量 `OTA_BASE = "https://givera.qzz.io/clock"`；证书根不变（`GlobalSign ECC Root CA - R4`）。
 
 ---
 
@@ -10,20 +15,20 @@
 
 | 角色 | 负责 | 不负责 |
 | --- | --- | --- |
-| 网页 AI（本仓库） | 站点、`docs/ota/` 文档与脚本、R2 桶内布局、manifest 生成、发布/回滚、验收脚本 | 不写 ESP32 固件代码 |
+| 网页 AI（本仓库） | 站点、`docs/ota/` 文档与脚本、`public/clock/` 下的 manifest 生成、发布/回滚、验收脚本 | 不写 ESP32 固件代码 |
 | 固件 AI | S3/C3 的 HTTP 客户端、验签、A/B 分区刷写、ESP-NOW 转发、失败回退 | 不改服务器 URL/manifest 格式（要改先提需求，走 §10） |
-| 你（人） | Cloudflare 侧操作（建桶/域名/WAF/wrangler 登录）、私钥离线备份、拍板上线 | — |
+| 你（人） | 私钥离线备份、把固件交给我发布、拍板上线 | Cloudflare 侧**不用再操作**（不建桶、不绑卡、不装 wrangler） |
 
 ---
 
 ## 1. URL（永久，发布后不再覆盖）
 
 ```
-生产 prod : https://ota.qzz.io/clock/s3/manifest.json
-            https://ota.qzz.io/clock/s3/firmware/<build>.bin
-            https://ota.qzz.io/clock/c3/manifest.json
-            https://ota.qzz.io/clock/c3/firmware/<build>.bin
-预发 staging: https://staging-ota.qzz.io/...（同上路径）
+生产 prod : https://givera.qzz.io/clock/s3/manifest.json
+            https://givera.qzz.io/clock/s3/firmware/<build>.bin
+            https://givera.qzz.io/clock/c3/manifest.json
+            https://givera.qzz.io/clock/c3/firmware/<build>.bin
+预发 staging: https://givera.qzz.io/clock-staging/...（同上路径）
 ```
 
 - 固件文件名 = `manifest.build`，**同一 build 永不重写**；新版本换新 build 号。
@@ -40,7 +45,7 @@
   "device": "s3",
   "build": 2026121201,
   "version": "1.1.1",
-  "url": "https://ota.qzz.io/clock/s3/firmware/2026121201.bin",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026121201.bin",
   "size": 2439305,
   "sha256": "（64 位小写十六进制）",
   "sig": "（base64(DER)）",
@@ -142,12 +147,12 @@ FdYZyfyADr0LwPmzgTZdxLLxuBsxbiIo//DSSpeZGW6UrA==
 
 ## 7. 证书与根 CA
 
-- 当前实测链（2026-12-12）：`ota.qzz.io` → `WE1 / Google Trust Services` → **`GlobalSign ECC Root CA - R4`**（自签，NotAfter 2027-02-15）。
+- 当前实测链（2026-12-12，`verify.ps1 -CertOnly` 实测 TLS 1.3、剩 64 天）：`givera.qzz.io` → `WE1 / Google Trust Services` → **`GlobalSign ECC Root CA - R4`**（自签，NotAfter 2027-02-15）。
 - 根证书已导出：[certs/globalsign-ecc-root-r4.pem](certs/globalsign-ecc-root-r4.pem)。
 - Cloudflare 会轮换 CA，建议固件内置 3 个根：`GlobalSign ECC Root CA - R4` + `ISRG Root X1` + `GTS Root R4`。
 - 自己检查链的命令：
   ```bash
-  openssl s_client -showcerts -connect ota.qzz.io:443 -servername ota.qzz.io </dev/null
+  openssl s_client -showcerts -connect givera.qzz.io:443 -servername givera.qzz.io </dev/null
   ```
 - 证书过期监控：Cloudflare Notifications + 每天跑一次 `docs/ota/verify.ps1 -CertOnly`。
 

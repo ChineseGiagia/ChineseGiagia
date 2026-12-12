@@ -24,6 +24,25 @@ export async function onRequest(context) {
   const { request, env, next } = context;
   const path = normalizePath(new URL(request.url).pathname);
 
+  // OTA 只读文件（生产 /clock/*，预发 /clock-staging/*）：本站对不存在的路径会回退成 200 的
+  // index.html，设备会把 HTML 当固件。这里兜底：命中真实文件原样放行，没命中就明确返回 404 JSON。
+  const isOta = path === "/clock" || path.startsWith("/clock/") ||
+                path === "/clock-staging" || path.startsWith("/clock-staging/");
+  if (isOta) {
+    const otaRes = await next();
+    const otaType = (otaRes.headers.get("content-type") || "").toLowerCase();
+    if (otaRes.status === 200 && otaType.startsWith("text/html")) {
+      return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
+        status: 404,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+    return otaRes;
+  }
+
   const needsAdmin = path === "/admin" || path.startsWith("/admin/");
   const needsLogin = path === "/user" || path.startsWith("/user/");
   if (!needsAdmin && !needsLogin) return next();
