@@ -30,15 +30,28 @@ export async function onRequest(context) {
                 path === "/clock-staging" || path.startsWith("/clock-staging/");
   if (isOta) {
     const otaRes = await next();
-    const otaType = (otaRes.headers.get("content-type") || "").toLowerCase();
-    if (otaRes.status === 200 && otaType.startsWith("text/html")) {
-      return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
-        status: 404,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "no-store"
-        }
-      });
+    if (otaRes.status === 200) {
+      // 注意：public/_headers 会把 content-type 强行改成 application/json 或 octet-stream，
+      // 所以不能只看 content-type —— 这里再按「小体积 + 开头像 HTML」兜一层，
+      // 防止把回退的 index.html 当成 manifest 交给设备。
+      const ct = (otaRes.headers.get("content-type") || "").toLowerCase();
+      const len = Number(otaRes.headers.get("content-length") || "-1");
+      let isHtml = ct.startsWith("text/html");
+      if (!isHtml && len > 0 && len <= 16384) {
+        try {
+          const head = (await otaRes.clone().text()).slice(0, 64);
+          isHtml = /^\s*<(?:!doctype|html|head|body|!--)/i.test(head);
+        } catch {}
+      }
+      if (isHtml) {
+        return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
+          status: 404,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store"
+          }
+        });
+      }
     }
     return otaRes;
   }

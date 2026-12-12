@@ -10,5 +10,6 @@ node_modules/
 
 # OTA 发布：私钥、公钥副本、本地工作目录一律不进仓库
 docs/ota/keys/
+docs/ota/.tmp/
 .ota/
 

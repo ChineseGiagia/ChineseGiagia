@@ -164,20 +164,23 @@ foreach ($o in $toDelete) {
 # ------------------------------------------------ 6. 提交并推送
 $paths = @($fwRelRepo, $manRelRepo)
 Push-Location $repoRoot
+$prevEap = $ErrorActionPreference
 try {
-  & git add -- $paths
+  # git 会把进度写到 stderr，PowerShell 5.1 在 EAP=Stop 下会把它当致命错误（exit 1），这里临时放宽
+  $ErrorActionPreference = 'Continue'
+  & git add -- $paths 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "git add 失败（exit=$LASTEXITCODE）" }
   $msg = "ota({0}): {1} build {2} ({3})" -f $Env, $Device, $Build, $Version
-  & git commit -m $msg -- $paths | Out-Host
+  & git commit -m $msg -- $paths 2>&1 | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "git commit 失败（exit=$LASTEXITCODE），可能没有变化" }
   if ($NoPush) {
     Write-Host "  已提交到本地，没有推送（-NoPush）" -ForegroundColor Yellow
   } else {
-    & git push origin HEAD | Out-Host
+    & git push origin HEAD 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git push 失败（exit=$LASTEXITCODE）" }
     Write-Host "  已推送，Cloudflare Pages 开始自动部署" -ForegroundColor Green
   }
-} finally { Pop-Location }
+} finally { $ErrorActionPreference = $prevEap; Pop-Location }
 
 Write-Host ""
 Write-Host "下一步：" -ForegroundColor Cyan
