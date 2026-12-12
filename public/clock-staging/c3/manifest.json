@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "device": "c3",
+  "build": 2026120101,
+  "version": "0.0.0-staging-test",
+  "url": "https://givera.qzz.io/clock-staging/c3/firmware/2026120101.bin",
+  "size": 40960,
+  "sha256": "2d152df4d1e379f1e5304c74a70782511c434a46b0b471176626909a3ec8b386",
+  "sig": "TEST-ONLY-NOT-A-REAL-SIGNATURE",
+  "min_build": 0,
+  "mandatory": false,
+  "notes": "staging 冒烟测试，禁止上线"
+}
