@@ -274,7 +274,26 @@ ESP-IDF 用 `esp_http_client_config_t.crt_bundle_attach = esp_crt_bundle_attach`
 3. 加 token 只会让"换设备/重刷固件"时全部失效，运维成本高。
 4. 防滥用靠：R2 免费额度 + CF 缓存（不看源站）+ 必要时对 `/clock/` 做限速（但别影响设备）。若哪天被人刷流量，加一条 Rate Limiting 规则即可（设备请求频率极低，几乎不可能误伤）。
 
-签名约定（本仓库 `sign-firmware.ps1`）：对 **固件 SHA-256 小写 hex 的 ASCII 字符串** 做 **ECDSA P-256 / SHA-256**，签名编码 **DER**，base64 放 `sig`。设备端用内置公钥验签（`mbedtls_pk_verify`），验不过就拒绝升级。
+签名约定（本仓库 `sign-firmware.ps1`，**与固件端已确认，不再改动**）：
+- 算法 **ECDSA P-256 + SHA-256**；签名对象是**固件 SHA-256 小写 hex 的 64 个 ASCII 字符**（不是固件原始字节）；签名编码 **DER**；base64 后放 `manifest.sig`。不使用 P1363 裸签名。
+- 设备端固定流程（等价于 `mbedtls_pk_verify` 的一次签名验证，但注意是**两次 SHA-256**）：
+
+```c
+// 1) 固件字节 -> sha_hex（64 个小写 hex 字符）
+esp_sha256(fw_bytes, fw_len, fw_digest);
+bytes_to_hex_lower(fw_digest, sha_hex);            // 64 chars
+// 2) 与 manifest.sha256 逐字符比较，必须完全一致
+if (strcmp(sha_hex, manifest.sha256) != 0) reject();
+// 3) 对 ASCII(sha_hex) 再做一次 SHA-256，得到 32 字节 digest
+esp_sha256((const uint8_t*)sha_hex, 64, digest);   // 注意输入是 64 个 ASCII 字符
+// 4) base64_decode(manifest.sig) -> DER 签名
+// 5) 用内置公钥验签（公钥 = ota-public.pem 的 SPKI 内容）
+mbedtls_pk_verify(pk, MBEDTLS_MD_SHA256, digest, 32, der, der_len);
+// 6) 通过后才允许 Update.end() / 切换启动分区
+```
+
+- 公钥：把 `docs/ota/keys/ota-public.pem` 的 SPKI 内容嵌进 S3/C3 固件；`ota-public.raw.txt` 是 **65 字节**（`0x04 || X || Y`，未压缩 EC 点，给 `mbedtls_ecp_point_read_binary` 用的备用格式），不是 64 字节。
+- 发布时 `sha256`/`sig` 必须基于**最终要上线的那份 firmware.bin**，脚本会自己算，不要手抄旧值。
 
 ---
 

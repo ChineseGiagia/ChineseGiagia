@@ -35,6 +35,12 @@
 
 **下一步**：等用户配好 R2 桶、自定义域名、WAF Skip 规则和 GitHub Secrets（`R2_*` / `OTA_SIGN_*`），按 README §8 先发 staging 再用 `verify.ps1 -Env prod` 验收。
 
+**补记（17:1x，固件端确认签名约定，已按此定稿）**
+- 签名对象**固定**为「固件 SHA-256 小写 hex 的 64 个 ASCII 字符」，DER 编码后 base64；不使用 P1363。设备端注意是**两次 SHA-256**：固件字节 → `sha_hex`；再对 `sha_hex` 的 64 个 ASCII 字符做 SHA-256 得到 32 字节 digest，才交给 `mbedtls_pk_verify(pk, MBEDTLS_MD_SHA256, digest, 32, der, len)`。README §8 已补 C 伪代码 6 步。
+- 已生成**正式签名密钥**（`docs/ota/keys/`，私钥 gitignore、必须离线备份）：公钥 SPKI DER **91 字节**，公钥指纹（SPKI 的 SHA-256）`5f22adb0b46558be7a233e34ce98666b15a33d4359c5571c0adb275a31536a11`；用 2,439,305 字节样本做过 sign→verify 自测（通过）。固件端嵌入 `ota-public.pem` 全文即可。
+- 修正 `sign-firmware.ps1` 注释错误：`ota-public.raw.txt` 实际是 **65 字节**（`0x04 || X || Y`，未压缩 EC 点），不是 64 字节。
+- 新增 `-OverwriteKeys` 覆盖保护：`keys/ota-private.json` 已存在时 `-NewKey` 会拒绝，避免手滑换密钥导致所有设备验签失败（换密钥 = 必须给两台设备都重刷公钥）。
+
 ---
 
 ## 2026-12-12 00:5x · 第十四轮：图全打不开的真正原因——D1 的 BLOB 读出来是「数字数组」

@@ -20,7 +20,7 @@
   生成的 keys\ 目录：
     ota-private.json   私钥（自定义 JSON，只给本脚本用；保密）
     ota-public.pem     公钥 PEM(SPKI)，直接嵌进固件
-    ota-public.raw.txt 公钥裸 X||Y 的 base64（64 字节，给 mbedtls_ecp_point_read_binary）
+    ota-public.raw.txt 未压缩 EC 点的 base64：0x04 || X || Y，共 65 字节（备用；固件主线请用 pem）
 #>
 [CmdletBinding()]
 param(
@@ -28,6 +28,7 @@ param(
   [string]$KeyDir = (Join-Path $PSScriptRoot 'keys'),
   [string]$Sig = '',
   [switch]$NewKey,
+  [switch]$OverwriteKeys,
   [switch]$VerifyOnly,
   [ValidateSet('Der', 'P1363')][string]$Format = 'Der'
 )
@@ -116,6 +117,10 @@ function Pad-Num([byte[]]$v) {
 }
 
 function New-KeyFiles {
+  $priv = Join-Path $KeyDir 'ota-private.json'
+  if ((Test-Path $priv) -and -not $OverwriteKeys) {
+    throw "已存在私钥 $priv —— 更换公钥必须给所有设备重刷固件；确需更换请先备份旧密钥，再加 -OverwriteKeys 运行。"
+  }
   New-Item -ItemType Directory -Force -Path $KeyDir | Out-Null
   $ec = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
   $p = $ec.ExportParameters($true)
