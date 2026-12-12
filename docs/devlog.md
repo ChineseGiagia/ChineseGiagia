@@ -7,6 +7,36 @@
 
 ---
 
+## 2026-12-12 16:5x · 第十五轮：只读 OTA 静态文件服务器（方案 + 脚本 + 实测）
+
+**用户需求**：S3（16MB Flash，当前固件 2,439,305 字节）与 C3（4MB，1,147,938 字节）两台 ESP32 设备，自己用 HTTPS GET 来拉 `manifest.json` 和固件；服务器**只读、不鉴权、不主动下发**；URL 永久、manifest 原子替换、至少留 3 个旧 build；要 Range、准确 Content-Length、可被 ESP32 验证的证书链、WAF 例外；要能直接跑的发布脚本。C3 的固件路径**必须允许 S3 也 GET**（S3 可能通过 ESP-NOW 转发给 C3）。
+
+**产出（新增 `docs/ota/`，全部是新增文件，没动现有站点代码）**
+| 文件 | 作用 |
+| --- | --- |
+| `README.md` | 13 节完整方案：选型对比、对象布局、manifest 字段、R2 建桶/域名/Cache Rule/WAF Skip、发布与回滚、nginx 备选、证书与根 CA、Content-Length/Range、鉴权边界、staging/prod 验收命令、规格估算、上线清单、常见坑 |
+| `nginx/ota.conf` + `nginx/publish-ota.sh` | VPS 备选：gzip/brotli 关闭、`.bin` immutable、manifest no-store、404 不返回 HTML、Range、按设备分日志；发布脚本 cp→mv 原子 + sha256 + 保留旧版 + `--rollback` / `--dry-run` |
+| `sign-firmware.ps1` | ECDSA P-256 离线签名：私钥只在本机 `docs/ota/keys/ota-private.json`（已 gitignore），导出 SPKI 公钥给设备做验签；输出 DER 或 P1363 两种 base64 |
+| `publish.ps1` | Windows 侧发布：先传固件并核对 size/sha256、再原子换 manifest、备份到 `.ota/backup/`、`-DryRun`、失败自动回滚 |
+| `verify.ps1` | 验收：A 记录、TLS 链 + 根 CA、manifest 字段/缓存头、Content-Length、Range、HEAD/GET、「404 不能是 200/HTML」；`-CertOnly` 只查域名 + 证书 |
+| `certs/globalsign-ecc-root-r4.pem` | 从本机实测证书链末端导出的根证书（713 字节），不是网上抄的 |
+
+**选型结论**：用 **Cloudflare R2 + 自定义域名 `ota.qzz.io`**。Pages 不适合（Free 计划 `_headers` 只对静态资源生效、Pages Functions 受 Worker CPU/BLOB 上限 25MB 约束、无法细控 Range/404）；VPS 最稳但要自己扛证书和防打；虚拟主机没有原子替换和响应头控制。R2 免费额度（10GB 存储 / 100 万 ClassA / 1000 万 ClassB）对两台设备绰绰有余。
+
+**踩坑记录（Windows PowerShell 5.1，下次直接抄）**
+1. **UTF-8 无 BOM 的 `.ps1` 会被 5.1 按 GBK 读**，中文串被拆坏，报「字符串缺少终止符」等假语法错。本机 `pwsh` 工具跑的其实就是 5.1。规则：**写完/改完 .ps1 必须补 BOM**；`edit` 工具会重写文件并丢掉 BOM，每次编辑后都要补。
+2. .NET Framework 没有 `ExportPkcs8PrivateKey` / `ExportSubjectPublicKeyInfo` / `DSASignatureFormat`，签名脚本得手写 ASN.1（长度字段、SPKI 手动拼 OID 1.2.840.10045.2.1 / 1.2.840.10045.3.1.7 + BITSTRING）。
+3. `ECPoint` 是 **struct**：`$p.Q.X = ...` 改的是副本，必须建局部 `$pt` 再 `$p.Q = $pt`，否则 `ImportParameters` 报 Q.X/Q.Y 缺失。
+4. DER 长度算错过一次（多 1 字节），导致签名尾部多余字节；解析 DER 时用 `[ref]` 传索引会触发 `Byte[] → Int32` 转换错误，改成完全内联解析。
+5. 5.1 下 `& curl.exe 2>$null` 在 `$ErrorActionPreference=Stop` 时会把 native stderr 变成终止错误；curl 封装必须临时设 `Continue` 并在 finally 还原，再按 `$LASTEXITCODE` 判断。
+6. 域名不存在时 `curl` 退出码是 6，脚本要给人话（「域名解析 / TLS / 网络问题」），不要裸崩溃。
+
+**实测**：用 2,439,305 字节的假固件跑签名矩阵——DER 正常验签 / 改签名 / 改固件 / P1363 四种情况全部符合预期；`verify.ps1 -CertOnly` 在 `ota.qzz.io` 未解析时 2 个 FAIL + exit 1，`publish.ps1 -DryRun` 同样优雅失败 exit 1；三个脚本 `Parser::ParseFile` 全过。
+
+**下一步**：等用户配好 R2 桶、自定义域名、WAF Skip 规则和 GitHub Secrets（`R2_*` / `OTA_SIGN_*`），按 README §8 先发 staging 再用 `verify.ps1 -Env prod` 验收。
+
+---
+
 ## 2026-12-12 00:5x · 第十四轮：图全打不开的真正原因——D1 的 BLOB 读出来是「数字数组」
 
 **用户反馈**（原话要点）
@@ -523,3 +553,6 @@
 - [x] 删除 `.dsh-write-test.txt` —— 删不掉（沙箱写权限不稳），已写进 `.gitignore`，不影响仓库
 - [x] 静态验证：33 个函数文件 `node --check` 全过 + `scripts/smoke-test.mjs` 11/11
 - [ ] 本地跑一次 `scripts/backup.ps1`（要真实令牌，部署后才能测）
+- [x] OTA：方案文档（`docs/ota/README.md`）+ 签名/发布/验收三件套脚本（第十五轮）
+- [ ] OTA：开 R2 桶 + 自定义域名 `ota.qzz.io` + WAF Skip + Cache Rule（用户操作，见 `docs/ota/README.md` §4）
+- [ ] OTA：配 GitHub Secrets（`R2_*` / `OTA_SIGN_*`），先发 staging 再 `verify.ps1 -Env prod` 验收

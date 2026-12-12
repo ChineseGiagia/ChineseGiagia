@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "device": "s3",
+  "build": 2026121201,
+  "version": "1.1.1",
+  "url": "https://ota.example.com/clock/s3/firmware/2026121201.bin",
+  "size": 2439305,
+  "sha256": "REPLACE_WITH_64_HEX_LOWERCASE",
+  "sig": "REPLACE_WITH_BASE64_SIGNATURE_OF_SHA256_HEX",
+  "min_build": 0,
+  "mandatory": false,
+  "notes": "修复录像停止问题"
+}

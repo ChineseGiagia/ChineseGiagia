@@ -1,0 +1,24 @@
+{
+  "//": "OTA 发布配置。改这里，脚本和文档都以这份为准。",
+  "tool": "wrangler",
+  "wrangler": ["npx", "--yes", "wrangler@latest"],
+  "keepBuilds": 3,
+  "environments": {
+    "staging": { "bucket": "ota-staging", "host": "staging-ota.qzz.io" },
+    "prod": { "bucket": "ota-prod", "host": "ota.qzz.io" }
+  },
+  "objectKey": {
+    "firmware": "clock/{device}/firmware/{build}.bin",
+    "manifest": "clock/{device}/manifest.json"
+  },
+  "headers": {
+    "firmware": {
+      "contentType": "application/octet-stream",
+      "cacheControl": "public, max-age=31536000, immutable"
+    },
+    "manifest": {
+      "contentType": "application/json; charset=utf-8",
+      "cacheControl": "no-store, no-cache, must-revalidate"
+    }
+  }
+}
