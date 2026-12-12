@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "device": "c3",
+  "build": 2026121202,
+  "version": "1.0.0",
+  "url": "https://givera.qzz.io/clock/c3/firmware/2026121202.bin",
+  "size": 1326592,
+  "sha256": "3415b19b75c99738a078003ff9c3be491c394fe2a01a0c6e369b6763108af1ef",
+  "sig": "MEUCIQCZKWm2ZsicL9nwNEBvjWBa/pH5Ts53Ah9h7jrehTBzzwIgMO+kGeBUfQJjaATr3n0uMPmuumobvFHJOA/x8a/Fn+c=",
+  "min_build": 0,
+  "mandatory": false,
+  "notes": "C3 OTA: dual slot, ECDSA Mode A, Range resume, pending-verify rollback"
+}
