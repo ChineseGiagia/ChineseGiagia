@@ -4,10 +4,10 @@
   "build": 2026121204,
   "version": "1.0.0",
   "url": "https://givera.qzz.io/clock/c3/firmware/2026121204.bin",
-  "size": 1328464,
-  "sha256": "89351dc71c866b0fbf2edd396396b0cfd74fb98070e6ee36350f13b97466c26f",
-  "sig": "MEUCIQDyAikISssNsVfXzLYkrQ2p8o2abkLIOgiX6Y8Lf1eDAQIgJGv0nrzRYR/iOKcMYDRYYkLNUET5XHgY6VMFowzlvaE=",
+  "size": 1328560,
+  "sha256": "c3dc342c2a465924a3a91e86e0123da06e1762569a52b867c8c69666c37ec5ea",
+  "sig": "MEUCIEISM1qkpegkCTjDzTCQiOovgnV3p0F7MjgTcsgZ3RNwAiEAsNwD8gHC4vOQ3EJU/MMnl2tVNYNNyltESfd6kqS89uE=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "C3 OTA progress UI test build (static 2KB download buffer fixes loopTask stack overflow)"
+  "notes": "C3 OTA progress UI test: 24KB loop stack + static 2KB download buffer"
 }
