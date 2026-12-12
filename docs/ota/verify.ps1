@@ -45,7 +45,7 @@ function Check([string]$name, [scriptblock]$body) {
   }
 }
 
-function Curl {
+function DoCurl {
   param([string[]]$A)
   $old = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
@@ -112,7 +112,7 @@ $manBody = $null
 $manifestOk = Check 'manifest：200 / json / no-store' {
   $hdr = TempPath; $body = TempPath '.json'
   try {
-    $r = Curl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', "https://$hostName$basePath/$Device/manifest.json")
+    $r = DoCurl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', "https://$hostName$basePath/$Device/manifest.json")
     if ($r.code -ne 200) { throw "HTTP $($r.code)" }
     $h = Headers $hdr
     if ($h['content-type'] -notlike 'application/json*') { throw "Content-Type=$($h['content-type'])" }
@@ -150,7 +150,7 @@ if ($man) {
   $headInfo = Check '固件 HEAD：200 / 长度 / 类型 / 支持 Range' {
     $hdr = TempPath
     try {
-      $r = Curl @('-sS', '--ssl-no-revoke', '-I', '-D', $hdr, '-o', 'NUL', '-w', '%{http_code}', $fwUrl)
+      $r = DoCurl @('-sS', '--ssl-no-revoke', '-I', '-D', $hdr, '-o', 'NUL', '-w', '%{http_code}', $fwUrl)
       if ($r.code -ne 200) { throw "HTTP $($r.code)" }
       $h = Headers $hdr
       $cl = [long]$h['content-length']
@@ -166,7 +166,7 @@ if ($man) {
   Check 'Range：206 + Content-Range' {
     $hdr = TempPath; $part = TempPath '.bin'
     try {
-      $r = Curl @('-sS', '--ssl-no-revoke', '-r', '0-255', '-D', $hdr, '-o', $part, '-w', '%{http_code}', $fwUrl)
+      $r = DoCurl @('-sS', '--ssl-no-revoke', '-r', '0-255', '-D', $hdr, '-o', $part, '-w', '%{http_code}', $fwUrl)
       if ($r.code -ne 206) { throw "HTTP $($r.code)（期望 206）" }
       $h = Headers $hdr
       $want = "bytes 0-255/$($man.size)"
@@ -181,7 +181,7 @@ if ($man) {
   Check '整包 SHA-256 一致' {
     $file = TempPath '.bin'
     try {
-      $r = Curl @('-sS', '--ssl-no-revoke', '-o', $file, '-w', '%{http_code}', $fwUrl)
+      $r = DoCurl @('-sS', '--ssl-no-revoke', '-o', $file, '-w', '%{http_code}', $fwUrl)
       if ($r.code -ne 200) { throw "HTTP $($r.code)" }
       $size = (Get-Item -LiteralPath $file).Length
       if ($size -ne [long]$man.size) { throw "下载 $size 字节，manifest.size=$($man.size)" }
@@ -196,7 +196,7 @@ if ($man) {
     $probe = "https://$hostName$basePath/$Device/firmware/0-does-not-exist.bin"
     $hdr = TempPath; $body = TempPath
     try {
-      $r = Curl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', $probe)
+      $r = DoCurl @('-sS', '--ssl-no-revoke', '-D', $hdr, '-o', $body, '-w', '%{http_code}', $probe)
       if ($r.code -eq 200) { throw "返回了 200" }
       if ($r.code -ne 404) { throw "返回 $($r.code)，期望 404" }
       "404 正常"

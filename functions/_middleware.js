@@ -30,18 +30,29 @@ export async function onRequest(context) {
                 path === "/clock-staging" || path.startsWith("/clock-staging/");
   if (isOta) {
     const otaRes = await next();
-    if (otaRes.status === 200) {
+    if (otaRes.status === 200 && otaRes.body) {
       // 注意：public/_headers 会把 content-type 强行改成 application/json 或 octet-stream，
-      // 所以不能只看 content-type —— 这里再按「小体积 + 开头像 HTML」兜一层，
-      // 防止把回退的 index.html 当成 manifest 交给设备。
+      // 而且 CDN/Pages 给 Functions 的响应里 content-length 不一定存在 —— 两者都不能作为判据。
+      // 这里直接读响应流的头 64 字节判断是不是回退的 index.html。
       const ct = (otaRes.headers.get("content-type") || "").toLowerCase();
       const len = Number(otaRes.headers.get("content-length") || "-1");
       let isHtml = ct.startsWith("text/html");
-      if (!isHtml && len > 0 && len <= 16384) {
+      let sniffed = "skip";
+      if (!isHtml) {
         try {
-          const head = (await otaRes.clone().text()).slice(0, 64);
-          isHtml = /^\s*<(?:!doctype|html|head|body|!--)/i.test(head);
-        } catch {}
+          const reader = otaRes.clone().body.getReader();
+          const first = await reader.read();
+          try { await reader.cancel(); } catch {}
+          if (first && first.value && first.value.length) {
+            const head = new TextDecoder("utf-8").decode(first.value.subarray(0, 64));
+            isHtml = /^\s*<(?:!doctype|html|head|body|!--)/i.test(head);
+            sniffed = isHtml ? "html" : "data";
+          } else {
+            sniffed = "empty";
+          }
+        } catch (e) {
+          sniffed = "err:" + (e && e.message ? e.message : "x");
+        }
       }
       if (isHtml) {
         return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
@@ -52,6 +63,9 @@ export async function onRequest(context) {
           }
         });
       }
+      const out = new Headers(otaRes.headers);
+      out.set("X-Ota-Dbg", "ct=" + ct + ";len=" + len + ";sniff=" + sniffed);
+      return new Response(otaRes.body, { status: 200, headers: out });
     }
     return otaRes;
   }
