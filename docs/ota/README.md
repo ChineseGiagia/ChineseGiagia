@@ -436,3 +436,5 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 10. **`_headers` 里路径中间的 `*` 不可靠**（2026-12-12 实测 `/clock/*/firmware/*` 不生效）：写成 `/clock/s3/firmware/*` 这种「确定前缀 + 末尾通配」的明确规则，别指望一个 `*` 同时吃掉设备和文件名两段。
 11. **middleware 里拿不到 `content-length`**（实测恒为 `-1`）：判断"是不是回退的 index.html"不能看长度、也不能看 `content-type`（`_headers` 会强行改写），只能读响应流前 64 字节嗅探。见 `functions/_middleware.js` 的 `/clock*` 分支。
 12. **404 探针用固定文件名会被 CDN 缓存污染**：一旦某个 URL 被缓存成 200 HTML（哪怕后来代码修好了），同一个 URL 永远返回 200。`verify.ps1` 已改用随机文件名；线上清理旧缓存只能靠换 URL 或 CF 后台 Purge。
+13. **编辑 `.ps1` 会丢 UTF-8 BOM 导致脚本直接语法报错**（2026-12-12 实测）：这些脚本必须带 BOM 存盘，否则 Windows PowerShell 5.1 按 ANSI 读中文 → 乱码 + `Unexpected token`。用编辑器/工具改完务必确认 `Get-ChildItem docs\ota\*.ps1` 全部 `BOM=True`，或跑一遍 `powershell -File` 自检。
+14. **`param()` 默认值里 `$PSScriptRoot` 可能是空串**（PS 5.1 用 `-File` 调用时实测）：`[string]$KeyDir = (Join-Path $PSScriptRoot 'keys')` 会直接抛 `Cannot bind argument to parameter 'Path'`。`sign-firmware.ps1` 已改成 param 之后再算目录。

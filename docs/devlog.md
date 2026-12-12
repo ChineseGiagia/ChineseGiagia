@@ -7,7 +7,26 @@
 
 ---
 
-## 2026-12-12 17:4x~18:0x · 第十八轮：Pages OTA 真机式验收（staging 假固件跑通 8 项）
+## 2026-12-12 18:1x · 第十九轮：签名契约定稿 Mode A + 真签名测试向量 + 生产 .bin 探测
+
+**背景**：固件 AI 回报说「CONTRACT-1.1 的 sig 定义和 `sign-firmware.ps1` 冲突」，要求 A（签 64 字符 ASCII hex）或 B（签 manifest payload），在确认前他不动手。查仓库 git 历史：`handoff-firmware.md` §3 **从加进来到现在一直是 A**（`git log -p` 里没有任何 payload 文本），所以是他的旧信息/误传，不是我们的文档漂移。
+
+**做了什么**
+1. **契约钉死**：`handoff §3` 开头加「定稿声明：只有 Mode A，Mode B 不存在」，避免再被误读；`manifest.schema.json` 的 `sig` 字段补 description（`base64(DER(ECDSA-P256-SHA256 over ASCII(lowercase_hex(SHA256(firmware)))))`），`$id` 顺手从 `ota.qzz.io` 改成 `givera.qzz.io`。
+2. **真签名测试向量**：用真私钥给 staging 假固件签了真名，发成 build `2026120102`（`0.0.1-vectortest`，notes 写明 do not flash）。契约新增 §3.1，给出 URL / size / sha256 / sig / openssl 复核命令，固件 AI 可直接对验签器。
+3. **端到端自查**：从线上 `clock-staging` 下载 `.bin` → 算 sha256 → 与 manifest 比对 → 用 `openssl dgst -verify` 验 sig → `Verified OK`；篡改 hex 首字符 → `Verification failure`。`verify.ps1 -Env staging -Device s3` 8/8 通过。
+4. **TLS 1.2 确认**（固件 AI 要求）：`openssl s_client -tls1_2` 握手成功（`ECDHE-ECDSA-CHACHA20-POLY1305`，verify 0），curl `--tlsv1.2 --tls-max 1.2` 也通 → Cloudflare 同时接受 1.2/1.3，没强制 1.3。
+5. **生产路径 .bin 探测**：临时把 `public/clock/s3/firmware/2026120102.bin` 推上去（**不写 prod manifest**，设备看不到就不会升级），实测：`200` / `Content-Length: 65536` / `octet-stream` / **无 `Content-Encoding`** / `Accept-Ranges: bytes`；`Range: bytes=0-255` → `206` + `Content-Range: bytes 0-255/65536` + `Content-Length: 256`；不存在的 build → `404` + `{"ok":false,"error":"not_found"}`。测完已 `git rm` 删除（不留生产残留）。
+
+**这一轮又踩到两个 PowerShell 坑（已写进 README §13 第 13/14 条）**
+1. **编辑 `.ps1` 会丢 UTF-8 BOM**：PS 5.1 按 ANSI 读中文 → 乱码 + `Unexpected token '}'`。`sign-firmware.ps1` 改完必须补回 BOM（其余三个脚本原本都带 BOM）。
+2. **`param()` 默认值里的 `$PSScriptRoot` 为空**（PS 5.1 `-File` 调用实测）→ `Join-Path $PSScriptRoot 'keys'` 直接抛错。已改成 param 之后再解析脚本目录。
+
+**提交**：`b0ba629`（staging 真签名向量）→ `949a9e9`（生产 .bin 探测，随后删除）→ 本轮文档（README §13 / handoff §3.1 / schema / sign-firmware 修复）。
+
+**下一步**：把这些发回固件 AI（A 已定稿 + 测试向量 + TLS/HTTP 实测），他写验签代码；真固件到手后 `publish-pages.ps1 -Env prod` 发生产并跑 `verify.ps1 -Env prod`。
+
+
 
 **做了什么**：生成两个假固件（s3 64KiB / build 2026120100、c3 40KiB / build 2026120101，签名填 `TEST-ONLY-NOT-A-REAL-SIGNATURE`，notes 写明"禁止上线"），用 `publish-pages.ps1 -Env staging` 各发一次，然后跑 `verify.ps1 -Env staging` 八项。
 

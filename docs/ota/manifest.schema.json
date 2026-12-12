@@ -1,7 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://ota.qzz.io/clock/manifest.schema.json",
-  "title": "ESP32 Clock OTA manifest (CONTRACT-1)",
+  "$id": "https://givera.qzz.io/clock/manifest.schema.json",
+  "title": "ESP32 Clock OTA manifest (CONTRACT-1.1)",
+  "description": "sig = base64(DER(ECDSA-P256-SHA256 over ASCII(lowercase_hex(SHA256(firmware))))) --- 签名对象是 64 字符小写十六进制字符串，不是固件字节、也不是 manifest 文本。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "device", "build", "version", "url", "size", "sha256", "sig", "min_build", "mandatory", "notes"],
@@ -12,8 +13,8 @@
     "version": { "type": "string", "minLength": 1 },
     "url": { "type": "string", "format": "uri", "pattern": "^https://" },
     "size": { "type": "integer", "minimum": 1 },
-    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "sig": { "type": "string", "minLength": 1 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "固件原始字节的 SHA-256，64 位小写十六进制" },
+    "sig": { "type": "string", "minLength": 1, "description": "base64(DER) 的 ECDSA P-256/SHA-256 签名，签名对象 = sha256 字段这 64 个 ASCII 字符（Mode A，唯一）" },
     "min_build": { "type": "integer", "minimum": 0 },
     "mandatory": { "type": "boolean" },
     "notes": { "type": "string" }

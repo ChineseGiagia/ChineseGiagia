@@ -25,7 +25,7 @@
 [CmdletBinding()]
 param(
   [string]$Firmware = '',
-  [string]$KeyDir = (Join-Path $PSScriptRoot 'keys'),
+  [string]$KeyDir = '',
   [string]$Sig = '',
   [switch]$NewKey,
   [switch]$OverwriteKeys,
@@ -34,6 +34,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# PS 5.1 有时在 param 默认值里拿不到 $PSScriptRoot（用 -File 调用时为空字符串），
+# 所以钥匙目录放到 param 之后再算。
+if (-not $KeyDir) {
+  $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } elseif ($PSCommandPath) { Split-Path -Parent $PSCommandPath } else { (Get-Location).Path }
+  $KeyDir = Join-Path $scriptDir 'keys'
+}
 
 function ConvertTo-B64([byte[]]$b) { return [Convert]::ToBase64String($b) }
 function ConvertFrom-B64([string]$s) { return [Convert]::FromBase64String($s.Trim()) }

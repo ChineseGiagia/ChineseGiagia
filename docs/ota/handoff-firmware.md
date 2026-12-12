@@ -73,10 +73,15 @@
 
 ---
 
-## 3. 签名与验签（权威定义，已定稿）
+## 3. 签名与验签（权威定义，已定稿 —— 只有一种，Mode A）
+
+> **定稿声明（2026-12-12）**：服务器侧 `sign-firmware.ps1` 签的、设备要验的，**唯一**是下面 Mode A。
+> 任何「签 manifest 去掉 sig 后的 payload / 签 JSON 序列化字节」的说法一律作废，不存在 Mode B。
+> 如果你的实现里出现 payload 签名，那是旧文档误传 —— 以本节 + §3.1 实测向量为准。
 
 - 算法：**ECDSA P-256 + SHA-256**；签名编码 **DER**；`sig = base64(DER)`。**不使用 P1363 裸 64 字节**。
-- 签名对象：`sha_hex` —— 固件 SHA-256 的 **64 个 ASCII 字符（小写 hex）**，不是固件字节。
+- 签名对象：`sha_hex` —— 固件 SHA-256 的 **64 个 ASCII 字符（小写 hex）**，不是固件字节，也不是 manifest 文本。
+
 - 所以设备端是**两次 SHA-256**：
 
 ```c
@@ -107,19 +112,47 @@ FdYZyfyADr0LwPmzgTZdxLLxuBsxbiIo//DSSpeZGW6UrA==
 - **默认 S3 与 C3 共用同一密钥对**（S3 转发 C3 固件前可自行验签）。如果固件端要分开，必须先提出来（见 §10），否则发布脚本只签一把钥匙。
 - 私钥永不出现在服务器/仓库；发布时 `sha256`/`sig` 由脚本基于最终 `firmware.bin` 现算。
 
+### 3.1 已签名测试向量（可直接用来对验签器，2026-12-12 实测通过）
+
+staging 上有一个**用真私钥签过**的测试固件，随便下载来验，验不过说明设备端实现有问题：
+
+| 项 | 值 |
+| --- | --- |
+| manifest | `https://givera.qzz.io/clock-staging/s3/manifest.json`（build `2026120102`） |
+| 固件 | `https://givera.qzz.io/clock-staging/s3/firmware/2026120102.bin` |
+| size | `65536` |
+| sha256 | `b03a3e1e12b699bd2c526e13a0d73f39b761de545f248b3d5faac391ad3b8d97` |
+| sig（base64 DER） | `MEUCIQC1ksvn/JnzYaNmGfgFPIcDdx6ieytCoAMoCwKTDev5eAIgUojAp9r/Ae2TYJawFpb7OXCpo6WgNF6hDoilJQ8EMhY=` |
+
+**服务器侧复核方式**（设备端等价于第 3 步之后再 `mbedtls_pk_verify`）：
+
+```bash
+# 1) 下载固件
+curl -o fw.bin https://givera.qzz.io/clock-staging/s3/firmware/2026120102.bin
+# 2) 固件 sha256 必须等于 manifest.sha256
+sha256sum fw.bin        # b03a3e1e12b699bd2c526e13a0d73f39b761de545f248b3d5faac391ad3b8d97
+# 3) 把「64 字符小写 hex」当消息，验 DER 签名
+printf '%s' b03a3e1e12b699bd2c526e13a0d73f39b761de545f248b3d5faac391ad3b8d97 > msg.txt
+printf '%s' MEUCIQC1ksvn/JnzYaNmGfgFPIcDdx6ieytCoAMoCwKTDev5eAIgUojAp9r/Ae2TYJawFpb7OXCpo6WgNF6hDoilJQ8EMhY= | base64 -d > sig.der
+openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
+# 期望输出：Verified OK
+```
+
+已实测：正确 hex → `Verified OK`；把 hex 首字符改掉 → `Verification failure`。注意 `msg.txt` **不能带换行**（设备端也是 64 字节裸 ASCII，无 `\0`、无 `\n`）。
+
 ---
 
 ## 4. 服务器对 HTTP 行为的保证
 
 | 项 | 保证 |
 | --- | --- |
-| 协议 | 仅 HTTP/1.1（设备不需要 HTTP/2） |
+| 协议 | 仅 HTTP/1.1（设备不需要 HTTP/2）；**TLS 1.2 和 1.3 都接受**（2026-12-12 实测：`openssl s_client -tls1_2` 握手 OK、`ECDHE-ECDSA-CHACHA20-POLY1305`、verify 0；不强制 1.3） |
 | 证书 | 自定义域名证书由 Cloudflare 自动签发；根 CA 见 `docs/ota/certs/` |
 | 固件响应 | `200`，`Content-Length` **精确等于** `size`，`Content-Type: application/octet-stream`，**不压缩**（无 `Content-Encoding`） |
 | Range | 支持；`Range: bytes=N-` → `206` + `Content-Range`；不支持时回 `200` 全量 |
 | manifest 缓存 | `Cache-Control: no-store, no-cache, must-revalidate`（每次都是最新的） |
 | 固件缓存 | `public, max-age=31536000, immutable`（同一 build 内容永不变化，可放心缓存） |
-| 404 | 状态码 `404` + JSON 体 `{"error":"not_found"}`；**绝不用 200 或 HTML 假装成功** |
+| 404 | 状态码 `404` + JSON 体 `{"ok":false,"error":"not_found"}`（2026-12-12 生产实测原文）；**绝不用 200 或 HTML 假装成功** |
 | 日志 | 记录路径/状态/字节数/UA（可能为空），不含敏感信息 |
 
 ---
