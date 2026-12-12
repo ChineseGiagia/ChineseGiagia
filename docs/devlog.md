@@ -7,6 +7,22 @@
 
 ---
 
+## 2026-12-12 18:2x · 第二十轮：给固件 AI 的交接物固定成「唯一一个文件」
+
+**背景**：用户要求「发给固件 AI 的东西固定在一个文件里、固定位置固定名字」，并且每次改动后要能直接给出地址；不想每轮到处找文件。
+
+**做了什么**
+1. 把 `docs/ota/handoff-firmware.md` 升级为 **CONTRACT-1.2 唯一交接文件**：顶部加「固定入口」横幅（本地路径 / GitHub 网页 / raw 直链三选一），全文自包含（不再依赖 `certs/` 等旁文件）。
+2. 新增 §11 变更记录表（v1.0→v1.2）、§12 固件 AI 回执模板；§7 内嵌根证书 PEM（`GlobalSign ECC Root CA - R4`，与 `certs/` 副本一致）。
+3. `manifest.schema.json` 的 `title` 改成 CONTRACT-1.2；`docs/ota/README.md` 交接行改为「1.2 + 发 raw 链接即可」。
+4. 提交推送；用 `curl` 验证 raw 链接返回的确实是 v1.2 内容（200 + 标题命中）。
+
+**为什么**：其它 AI 只需要一个**永远不变**的 URL；版本号在文件内部演进，链接和文件名都不变，用户不必每次重新找/发文件。
+
+**下一步**：把 `https://raw.githubusercontent.com/ChineseGiagia/ChineseGiagia/main/docs/ota/handoff-firmware.md` 直接发给固件 AI。
+
+---
+
 ## 2026-12-12 18:1x · 第十九轮：签名契约定稿 Mode A + 真签名测试向量 + 生产 .bin 探测
 
 **背景**：固件 AI 回报说「CONTRACT-1.1 的 sig 定义和 `sign-firmware.ps1` 冲突」，要求 A（签 64 字符 ASCII hex）或 B（签 manifest payload），在确认前他不动手。查仓库 git 历史：`handoff-firmware.md` §3 **从加进来到现在一直是 A**（`git log -p` 里没有任何 payload 文本），所以是他的旧信息/误传，不是我们的文档漂移。

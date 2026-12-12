@@ -1,8 +1,20 @@
-# OTA 固件端交接契约（CONTRACT-1.1）
+# OTA 固件端交接契约（CONTRACT-1.2）—— 给固件 AI 的唯一文件
 
-> 这份文件是**服务器侧（网页 AI）↔ 固件侧（嵌入式 AI）**之间的唯一契约。
-> 服务器侧实现的任何 URL、字段、签名、HTTP 行为，都以本文为准。
-> 契约变化必须升版本号（CONTRACT-1.2…）并在两边同时公告；服务器侧保证**向后兼容最近 3 个 build**。
+> ## 📌 固定入口：永远只有这一个文件
+>
+> | 用法 | 地址 |
+> | --- | --- |
+> | 本地打开 | `E:\MY\HTML\givera-website\docs\ota\handoff-firmware.md` |
+> | 网页看 | https://github.com/ChineseGiagia/ChineseGiagia/blob/main/docs/ota/handoff-firmware.md |
+> | **直接发给 AI（永远最新）** | https://raw.githubusercontent.com/ChineseGiagia/ChineseGiagia/main/docs/ota/handoff-firmware.md |
+>
+> - 本文**自包含**：URL、manifest 字段、签名规则、已签名测试向量、根证书 PEM、HTTP/TLS 实测、发布回滚、变更记录都在这一份里，不需要再找别的文件。
+> - **文件名和路径固定，不要改名**（改名会断掉上面的链接）。内容要改时**只在文件内升版本号**，并把变更写进 §11。
+> - 契约变化必须升版本号并在此登记；服务器侧保证**向后兼容最近 3 个 build**。
+>
+> **v1.2 变更（2026-12-12，只做澄清与补充，设备端行为与 v1.1 完全相同）**：
+> 把 `sig` 的签名对象**明确钉死为 Mode A**（`ASCII(lowercase_hex(SHA256(firmware)))`，DER 编码）——§3 一直就是这个定义，从不存在“对 manifest 签名”的版本；
+> 新增 §3.1 已签名测试向量、§4 的 TLS 1.2/404 实测值、§7 内嵌根证书 PEM、§11 变更记录。
 >
 > **v1.1 变更（2026-12-12，只改域名/路径，字段和签名完全不变）**：
 > 托管从 Cloudflare R2 改成**现有 Cloudflare Pages 站点**（免费、不绑卡），
@@ -147,7 +159,7 @@ openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
 | 项 | 保证 |
 | --- | --- |
 | 协议 | 仅 HTTP/1.1（设备不需要 HTTP/2）；**TLS 1.2 和 1.3 都接受**（2026-12-12 实测：`openssl s_client -tls1_2` 握手 OK、`ECDHE-ECDSA-CHACHA20-POLY1305`、verify 0；不强制 1.3） |
-| 证书 | 自定义域名证书由 Cloudflare 自动签发；根 CA 见 `docs/ota/certs/` |
+| 证书 | 自定义域名证书由 Cloudflare 自动签发；根 CA 与完整链见 §7（PEM 已内嵌在本文件里，可直接复制） |
 | 固件响应 | `200`，`Content-Length` **精确等于** `size`，`Content-Type: application/octet-stream`，**不压缩**（无 `Content-Encoding`） |
 | Range | 支持；`Range: bytes=N-` → `206` + `Content-Range`；不支持时回 `200` 全量 |
 | manifest 缓存 | `Cache-Control: no-store, no-cache, must-revalidate`（每次都是最新的） |
@@ -182,7 +194,23 @@ openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
 ## 7. 证书与根 CA
 
 - 当前实测链（2026-12-12，`verify.ps1 -CertOnly` 实测 TLS 1.3、剩 64 天）：`givera.qzz.io` → `WE1 / Google Trust Services` → **`GlobalSign ECC Root CA - R4`**（自签，NotAfter 2027-02-15）。
-- 根证书已导出：[certs/globalsign-ecc-root-r4.pem](certs/globalsign-ecc-root-r4.pem)。
+- **根证书（直接复制下面 PEM 进固件，这是本文件的副本，不需要再找别的文件）**：
+
+```
+-----BEGIN CERTIFICATE-----
+MIIB3DCCAYOgAwIBAgINAgPlfvU/k/2lCSGypjAKBggqhkjOPQQDAjBQMSQwIgYDVQQLExtHbG9i
+YWxTaWduIEVDQyBSb290IENBIC0gUjQxEzARBgNVBAoTCkdsb2JhbFNpZ24xEzARBgNVBAMTCkds
+b2JhbFNpZ24wHhcNMTIxMTEzMDAwMDAwWhcNMzgwMTE5MDMxNDA3WjBQMSQwIgYDVQQLExtHbG9i
+YWxTaWduIEVDQyBSb290IENBIC0gUjQxEzARBgNVBAoTCkdsb2JhbFNpZ24xEzARBgNVBAMTCkds
+b2JhbFNpZ24wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAS4xnnTj2wlDp8uORkcA6SumuU5BwkW
+ymOxuYb4ilfBV85C+nOh92VC/x7BALJucw7/xyHlGKSq2XE/qNS5zowdo0IwQDAOBgNVHQ8BAf8E
+BAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUVLB7rUW44kB/+wpu+74zyTyjhNUwCgYI
+KoZIzj0EAwIDRwAwRAIgIk90crlgr/HmnKAWBVBfw147bmF0774BxL4YSFlhgjICICadVGNA3jdg
+UM/I2O2dgq43mLyjj0xMqTQrbO/7lZsm
+-----END CERTIFICATE-----
+```
+
+- 同一份 PEM 也在仓库 [certs/globalsign-ecc-root-r4.pem](certs/globalsign-ecc-root-r4.pem)，两者内容一致（改一处记得同步另一处）。
 - Cloudflare 会轮换 CA，建议固件内置 3 个根：`GlobalSign ECC Root CA - R4` + `ISRG Root X1` + `GTS Root R4`。
 - 自己检查链的命令：
   ```bash
@@ -217,3 +245,25 @@ openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
 1. 固件 AI 提需求（要什么字段/什么行为）→ 你转给网页 AI。
 2. 网页 AI 评估兼容性，能兼容就做（旧 build 保持可下载）；不能兼容就升 CONTRACT 版本并同时公告。
 3. **禁止**固件端偷偷改 URL 结构、自己拼 manifest 字段名、或把 `sig` 当成对固件原始字节的签名。
+
+---
+
+## 11. 变更记录
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| **v1.2** | 2026-12-12 | 单文件化（固定路径 + 固定文件名 + raw 链接永远最新）；`sig` 明确钉死 Mode A（行为同 v1.1）；新增 §3.1 已签名测试向量、§4 TLS 1.2/404 实测、§7 内嵌根证书 PEM、§11 本表。**设备端不需要改代码** |
+| v1.1 | 2026-12-12 | 托管 R2 → Cloudflare Pages；基址改为 `https://givera.qzz.io`；字段/签名完全不变 |
+| v1.0 | 2026-12-12 | 初版契约（R2 + `/clock/` 路径 + Mode A 签名） |
+
+## 12. 回执（固件 AI 验完发回来，方便我这边对账）
+
+```text
+设备端验签代码位置（文件/函数）：
+实测 build：
+实测 URL：
+sha256 是否一致（Y/N）：
+签名验证结果（OK / 失败原因）：
+mbedtls_pk_verify 返回码：
+遇到的问题：
+```

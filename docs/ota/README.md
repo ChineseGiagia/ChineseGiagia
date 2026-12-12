@@ -3,7 +3,7 @@
 > 目标：两台设备在能上网时自己去拉 `manifest.json` 和 `.bin`，服务器只读、无鉴权、无推送、无后台。
 > 本文给**明确推荐**、**可落地配置**、**可执行脚本**，并逐条回答你的 10 个问题。
 >
-> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1.1）＋ [manifest.schema.json](manifest.schema.json)。本文偏服务器侧，契约以那份为准。
+> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1.2，唯一交接文件，发 raw 链接即可）＋ [manifest.schema.json](manifest.schema.json)。本文偏服务器侧，契约以那份为准。
 >
 > **2026-12-12 变更**：托管改成**现有的 Cloudflare Pages 站点**（免费、不绑银行卡），基址 `https://givera.qzz.io`，路径仍为 `/clock/...`。R2 方案保留为"以后可选升级"（§4b）。
 
