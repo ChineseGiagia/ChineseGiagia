@@ -438,3 +438,4 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 12. **404 探针用固定文件名会被 CDN 缓存污染**：一旦某个 URL 被缓存成 200 HTML（哪怕后来代码修好了），同一个 URL 永远返回 200。`verify.ps1` 已改用随机文件名；线上清理旧缓存只能靠换 URL 或 CF 后台 Purge。
 13. **编辑 `.ps1` 会丢 UTF-8 BOM 导致脚本直接语法报错**（2026-12-12 实测）：这些脚本必须带 BOM 存盘，否则 Windows PowerShell 5.1 按 ANSI 读中文 → 乱码 + `Unexpected token`。用编辑器/工具改完务必确认 `Get-ChildItem docs\ota\*.ps1` 全部 `BOM=True`，或跑一遍 `powershell -File` 自检。
 14. **`param()` 默认值里 `$PSScriptRoot` 可能是空串**（PS 5.1 用 `-File` 调用时实测）：`[string]$KeyDir = (Join-Path $PSScriptRoot 'keys')` 会直接抛 `Cannot bind argument to parameter 'Path'`。`sign-firmware.ps1` 已改成 param 之后再算目录。
+15. **已经上过线的固件 URL 删不掉**（2026-12-12 实测）：`.bin` 带 `immutable` 一年缓存，你 `git rm` + 部署成功后，边缘节点照样 `cf-cache-status: HIT` 返回旧字节（`Age` 还在涨）。所以**生产路径上不要放探测文件**；真要清理只能 Cloudflare 后台 Purge。这也说明「旧 build 永远可下载」是天然成立的，下线坏版本要改 manifest。

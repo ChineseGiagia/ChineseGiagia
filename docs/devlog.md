@@ -16,7 +16,8 @@
 2. **真签名测试向量**：用真私钥给 staging 假固件签了真名，发成 build `2026120102`（`0.0.1-vectortest`，notes 写明 do not flash）。契约新增 §3.1，给出 URL / size / sha256 / sig / openssl 复核命令，固件 AI 可直接对验签器。
 3. **端到端自查**：从线上 `clock-staging` 下载 `.bin` → 算 sha256 → 与 manifest 比对 → 用 `openssl dgst -verify` 验 sig → `Verified OK`；篡改 hex 首字符 → `Verification failure`。`verify.ps1 -Env staging -Device s3` 8/8 通过。
 4. **TLS 1.2 确认**（固件 AI 要求）：`openssl s_client -tls1_2` 握手成功（`ECDHE-ECDSA-CHACHA20-POLY1305`，verify 0），curl `--tlsv1.2 --tls-max 1.2` 也通 → Cloudflare 同时接受 1.2/1.3，没强制 1.3。
-5. **生产路径 .bin 探测**：临时把 `public/clock/s3/firmware/2026120102.bin` 推上去（**不写 prod manifest**，设备看不到就不会升级），实测：`200` / `Content-Length: 65536` / `octet-stream` / **无 `Content-Encoding`** / `Accept-Ranges: bytes`；`Range: bytes=0-255` → `206` + `Content-Range: bytes 0-255/65536` + `Content-Length: 256`；不存在的 build → `404` + `{"ok":false,"error":"not_found"}`。测完已 `git rm` 删除（不留生产残留）。
+5. **生产路径 .bin 探测**：临时把 `public/clock/s3/firmware/2026120102.bin` 推上去（**不写 prod manifest**，设备看不到就不会升级），实测：`200` / `Content-Length: 65536` / `octet-stream` / **无 `Content-Encoding`** / `Accept-Ranges: bytes`；`Range: bytes=0-255` → `206` + `Content-Range: bytes 0-255/65536` + `Content-Length: 256`；不存在的 build → `404` + `{"ok":false,"error":"not_found"}`。测完已 `git rm` 删除。
+6. **删文件 ≠ 下线**：git 删除并部署成功后，该 URL 仍然 `200`（`cf-cache-status: HIT`、`Age` 79→80 增长）——`immutable` 一年缓存把字节留在边缘。所以生产路径不能放探测文件；要清只能后台 Purge。顺带确认了「旧 build 永远可下载」这一点是天然成立的，下线坏版本应该改 manifest 而不是删文件（已写进 README §13.15 / handoff §4）。
 
 **这一轮又踩到两个 PowerShell 坑（已写进 README §13 第 13/14 条）**
 1. **编辑 `.ps1` 会丢 UTF-8 BOM**：PS 5.1 按 ANSI 读中文 → 乱码 + `Unexpected token '}'`。`sign-firmware.ps1` 改完必须补回 BOM（其余三个脚本原本都带 BOM）。

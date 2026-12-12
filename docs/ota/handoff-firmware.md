@@ -152,6 +152,7 @@ openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
 | Range | 支持；`Range: bytes=N-` → `206` + `Content-Range`；不支持时回 `200` 全量 |
 | manifest 缓存 | `Cache-Control: no-store, no-cache, must-revalidate`（每次都是最新的） |
 | 固件缓存 | `public, max-age=31536000, immutable`（同一 build 内容永不变化，可放心缓存） |
+| 已发布内容 | 一旦某个 build 的 `.bin` 上过一次线，即使之后从仓库删掉，Cloudflare 边缘仍会按 `immutable` 继续返回它（实测 `cf-cache-status: HIT`、`Age` 增长）——这正是「旧版本还能下载」的机制；**下线一个坏版本靠改 manifest 指向，不靠删文件**（要真正删缓存只能后台 Purge） |
 | 404 | 状态码 `404` + JSON 体 `{"ok":false,"error":"not_found"}`（2026-12-12 生产实测原文）；**绝不用 200 或 HTML 假装成功** |
 | 日志 | 记录路径/状态/字节数/UA（可能为空），不含敏感信息 |
 
