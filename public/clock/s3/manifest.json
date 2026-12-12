@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026121205,
+  "build": 2026121206,
   "version": "1.1.0",
-  "url": "https://givera.qzz.io/clock/s3/firmware/2026121205.bin",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026121206.bin",
   "size": 2460864,
-  "sha256": "3e92f042d585102f755a7e6fc367f9f175dc782a9cfd3e50e0e417321335e8fd",
-  "sig": "MEUCIBMmG4wQ4zowWWiMwfW/CG91oVcV4aA82feosQRG9ahHAiEAoVEXTJ5wXR7jb+SQFKfUOUjiLVIxeckO6zfzUK8aoQw=",
+  "sha256": "03fff481812f9120586c19dc9240034edfc66cfe8e8ca5125e22bfb3b3b751cd",
+  "sig": "MEQCIFb36H6OAf7PAy/IXJ1psqExoIq0MbSSblu9Co1HQUb6AiAVBnjDMO2AyQ3AOgt/9Iuph+f8+QMZ9eZELnGStKJ38A==",
   "min_build": 0,
   "mandatory": false,
-  "notes": "OTA progress UI: download/install/total bars, speed and ETA; up-to-date and failure shown separately"
+  "notes": "测试版：仅版本号提升，用于现场验证 OTA 下载/安装/总进度三条进度条，无功能改动"
 }
