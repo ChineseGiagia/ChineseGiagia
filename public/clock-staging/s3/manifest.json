@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026120100,
-  "version": "0.0.0-staging-test",
-  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026120100.bin",
+  "build": 2026120102,
+  "version": "0.0.1-vectortest",
+  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026120102.bin",
   "size": 65536,
   "sha256": "b03a3e1e12b699bd2c526e13a0d73f39b761de545f248b3d5faac391ad3b8d97",
-  "sig": "TEST-ONLY-NOT-A-REAL-SIGNATURE",
+  "sig": "MEUCIQC1ksvn/JnzYaNmGfgFPIcDdx6ieytCoAMoCwKTDev5eAIgUojAp9r/Ae2TYJawFpb7OXCpo6WgNF6hDoilJQ8EMhY=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "staging 冒烟测试，禁止上线"
+  "notes": "TEST VECTOR: staging only, signed with real key; do not flash to devices"
 }
