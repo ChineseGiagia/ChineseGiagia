@@ -7,6 +7,24 @@
 
 ---
 
+## 2026-12-12 17:2x · 第十六轮：明确「双 AI 分工」，把固件端契约抽成 handoff 文档
+
+**背景**：用户说明这个项目由两个 AI 协作——**我负责网页/服务器侧**，另一个 AI 负责 **S3/C3 嵌入式固件**；他要求我以后每条消息都分清「对人说的」和「对固件 AI 说的」。
+
+**做了什么**
+1. 新增 [docs/ota/handoff-firmware.md](ota/handoff-firmware.md)（**CONTRACT-1**，固件端唯一契约）：角色边界、URL 永久性、11 字段 manifest 表格、**两次 SHA-256 的验签权威定义**、公钥 PEM + 指纹（`5f22adb0…6a11`）、服务器 HTTP 行为保证、固件必须容忍的 7 种异常、S3/C3 分工建议、证书与根 CA、固件端 6 项验收清单、改契约流程。
+2. 新增 [docs/ota/manifest.schema.json](ota/manifest.schema.json)：draft-07，`additionalProperties:false`，固件端/CI 都能拿它校验 manifest。
+3. `docs/ota/README.md` 顶部加"固件端只需读那份契约"的指引。
+
+**规则（以后照此执行）**
+- 回复固定三段：`【给你（人）】`需要你操作/拍板的事；`【给固件 AI】`可整段粘贴的技术契约/变更；`【我这边】`我改了什么文件。
+- 契约改动必须升版本号（CONTRACT-2…）并在两边同时公告；服务器保证旧 build 至少可下载 3 个。
+- **我不写固件代码**（那是另一个 AI 的活），只维护服务器侧与契约；固件要改服务器行为，走用户转达。
+
+**下一步**：等 R2 桶 + 域名就绪，发布 staging 并跑 `verify.ps1`。
+
+---
+
 ## 2026-12-12 16:5x · 第十五轮：只读 OTA 静态文件服务器（方案 + 脚本 + 实测）
 
 **用户需求**：S3（16MB Flash，当前固件 2,439,305 字节）与 C3（4MB，1,147,938 字节）两台 ESP32 设备，自己用 HTTPS GET 来拉 `manifest.json` 和固件；服务器**只读、不鉴权、不主动下发**；URL 永久、manifest 原子替换、至少留 3 个旧 build；要 Range、准确 Content-Length、可被 ESP32 验证的证书链、WAF 例外；要能直接跑的发布脚本。C3 的固件路径**必须允许 S3 也 GET**（S3 可能通过 ESP-NOW 转发给 C3）。
@@ -562,3 +580,4 @@
 - [x] OTA：方案文档（`docs/ota/README.md`）+ 签名/发布/验收三件套脚本（第十五轮）
 - [ ] OTA：开 R2 桶 + 自定义域名 `ota.qzz.io` + WAF Skip + Cache Rule（用户操作，见 `docs/ota/README.md` §4）
 - [ ] OTA：配 GitHub Secrets（`R2_*` / `OTA_SIGN_*`），先发 staging 再 `verify.ps1 -Env prod` 验收
+- [ ] 把 `docs/ota/handoff-firmware.md`（CONTRACT-1）转给固件 AI，确认按契约实现「两次 SHA-256 验签 + 404/Range/断点续传」

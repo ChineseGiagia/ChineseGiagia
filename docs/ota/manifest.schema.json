@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ota.qzz.io/clock/manifest.schema.json",
+  "title": "ESP32 Clock OTA manifest (CONTRACT-1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "device", "build", "version", "url", "size", "sha256", "sig", "min_build", "mandatory", "notes"],
+  "properties": {
+    "schema": { "type": "integer", "const": 1 },
+    "device": { "type": "string", "enum": ["s3", "c3"] },
+    "build": { "type": "integer", "minimum": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "url": { "type": "string", "format": "uri", "pattern": "^https://" },
+    "size": { "type": "integer", "minimum": 1 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "sig": { "type": "string", "minLength": 1 },
+    "min_build": { "type": "integer", "minimum": 0 },
+    "mandatory": { "type": "boolean" },
+    "notes": { "type": "string" }
+  }
+}
