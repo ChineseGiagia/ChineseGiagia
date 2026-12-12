@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "device": "s3",
+  "build": 2026121203,
+  "version": "1.1.0",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026121203.bin",
+  "size": 2456752,
+  "sha256": "549f79a102fd14de0fa86379ec67f26a68eb8384b20b4c275e2f00b2c19fb497",
+  "sig": "MEYCIQCXY6NlViAugkScsewLvLtgjfwKnjDFLLkN6verJ5tfiAIhAJoHThNyYvNfoHXmToo7u6/f8O44rZKLEkwwP78yi7Mp",
+  "min_build": 0,
+  "mandatory": false,
+  "notes": "S3 production OTA: dual slot, ECDSA Mode A, Range resume, pending-verify rollback"
+}
