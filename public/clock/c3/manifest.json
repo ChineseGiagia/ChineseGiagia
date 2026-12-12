@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "c3",
-  "build": 2026121204,
+  "build": 2026121205,
   "version": "1.0.0",
-  "url": "https://givera.qzz.io/clock/c3/firmware/2026121204.bin",
+  "url": "https://givera.qzz.io/clock/c3/firmware/2026121205.bin",
   "size": 1328576,
-  "sha256": "ac49bb815833ff4a96fe1defec62deaf191f975e7b579e0c3c49017d3ed14a1d",
-  "sig": "MEQCICtD+zev3z/xvaIiX1ydxq7dvVTRqqg336CCsxV9DTRkAiAlmSkICUDoMZCtN9HZMo+tYDqsbsVUVTy3TVhEmHHTUw==",
+  "sha256": "803e20c545565446bb0839cd3f67d0a438af395932923fd8f4e50046e9efdc8d",
+  "sig": "MEUCIQCbx4luanckCcdHhYKJiGBsfhKoZIOVWZtnSJQge7Tv4gIgYLunjYEYrN/fYtI8Y/np53vUmCAgWMFC+surKt17sYM=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "C3 OTA progress UI: download/install/overall bars, speed/ETA, separate up-to-date vs failed; loopTask stack 40KB"
+  "notes": "C3 OTA progress UI live test: download/install/overall bars, speed/ETA, separate up-to-date vs failed; loopTask stack 40KB"
 }
