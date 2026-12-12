@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026121202,
+  "build": 2026121203,
   "version": "1.1.0",
-  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026121202.bin",
-  "size": 2456384,
-  "sha256": "02065b79b315e2bebac11378d79932dfeb3803017255cd72f2c6c825592676da",
-  "sig": "MEQCIE9gik+ogELH+ZTEKGCmJoBjEsiySydfR/LrJYMuNP9YAiA1cTaozcEd1vU4jPF4f0gAbmFjK8jb57MbtJ9ASTzb2g==",
+  "url": "https://givera.qzz.io/clock-staging/s3/firmware/2026121203.bin",
+  "size": 2456752,
+  "sha256": "549f79a102fd14de0fa86379ec67f26a68eb8384b20b4c275e2f00b2c19fb497",
+  "sig": "MEYCIQCXY6NlViAugkScsewLvLtgjfwKnjDFLLkN6verJ5tfiAIhAJoHThNyYvNfoHXmToo7u6/f8O44rZKLEkwwP78yi7Mp",
   "min_build": 0,
   "mandatory": false,
-  "notes": "S3 OTA end-to-end test: TLS CA + ECDSA verify + dual slot"
+  "notes": "S3 OTA: rollback pending-verify fix + mbedtls allocator tuning"
 }
