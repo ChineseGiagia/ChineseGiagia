@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "c3",
-  "build": 2026120101,
-  "version": "0.0.0-staging-test",
-  "url": "https://givera.qzz.io/clock-staging/c3/firmware/2026120101.bin",
-  "size": 40960,
-  "sha256": "2d152df4d1e379f1e5304c74a70782511c434a46b0b471176626909a3ec8b386",
-  "sig": "TEST-ONLY-NOT-A-REAL-SIGNATURE",
+  "build": 2026121202,
+  "version": "1.0.0",
+  "url": "https://givera.qzz.io/clock-staging/c3/firmware/2026121202.bin",
+  "size": 1326592,
+  "sha256": "3415b19b75c99738a078003ff9c3be491c394fe2a01a0c6e369b6763108af1ef",
+  "sig": "MEUCIQCZKWm2ZsicL9nwNEBvjWBa/pH5Ts53Ah9h7jrehTBzzwIgMO+kGeBUfQJjaATr3n0uMPmuumobvFHJOA/x8a/Fn+c=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "staging 冒烟测试，禁止上线"
+  "notes": "C3 OTA: dual slot, ECDSA Mode A, Range resume, pending-verify rollback"
 }
