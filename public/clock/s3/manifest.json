@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026122603,
-  "version": "1.2.2",
-  "url": "https://givera.qzz.io/clock/s3/firmware/2026122603.bin",
-  "size": 2494192,
-  "sha256": "f2cf800f36ff4458cdbbfad0148fdad95fab46b621ecbc8df1f8e69ae5c1f07c",
-  "sig": "MEUCIHNHTO+SYglmGyZMX9hSKw9aNq+XHbhtRORi3kaEef5YAiEAz/Gx2ThMHG9DaK5Sjgn96VjbdwRD3TwEqoq7tV/yxH0=",
+  "build": 2026122604,
+  "version": "1.3.0",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026122604.bin",
+  "size": 2539136,
+  "sha256": "fbdce39bbfb76e2b0a4b652a399c52de8870287d275391494343fd88b7b4e5a6",
+  "sig": "MEUCIG2UD3eHM0AAD9gqcClRvNcqTEpRTdMFIvTBt81PBJ0mAiEA/SKz7WC/gMn+cH7ZpT344qjg08UYGXb97mYBdqupJMA=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "深灰蓝暗色界面；缩放滑动切页与底部毛玻璃图标 dock；真实音柱主题；切页闪黑修复"
+  "notes": "冷蓝深空主题系统、壁纸、毛玻璃 dock 全页显示、脏行带刷新、转场优化、拨盘刻度"
 }
