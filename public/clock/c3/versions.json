@@ -1,13 +1,27 @@
 {
   "schema": 1,
   "device": "c3",
-  "updated_at": "2026-12-26T08:21:54+08:00",
+  "updated_at": "2026-12-26T18:32:35+08:00",
   "groups": [
     { "id": "stable", "name": "稳定版" },
     { "id": "testing", "name": "测试版" },
     { "id": "archive", "name": "历史版本" }
   ],
   "releases": [
+    {
+      "build": 2026122602,
+      "version": "1.2.1",
+      "group": "testing",
+      "group_name": "测试版",
+      "url": "https://givera.qzz.io/clock/c3/firmware/2026122602.bin",
+      "size": 1403792,
+      "sha256": "53fc120c159609daff33129ff1d963c439784e87852bd5dc3eadf80e0f02f973",
+      "sig": "MEUCIEdPCZWV9WkvZWOXRFjoNdjYzWKyLsqOBgVInUjpyIg2AiEAuYRnbZDuHCt0+Mtd9m321BaRBQEWWNFCQ4m5HK28qtU=",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "深灰蓝暗色界面；缩放滑动切页与双帧缓冲防闪；WiFi 子页转场",
+      "published_at": "2026-12-26T18:32:35+08:00"
+    },
     {
       "build": 2026122601,
       "version": "1.2.0",

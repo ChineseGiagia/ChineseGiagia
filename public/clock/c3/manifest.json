@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "c3",
-  "build": 2026122601,
-  "version": "1.2.0",
-  "url": "https://givera.qzz.io/clock/c3/firmware/2026122601.bin",
-  "size": 1401264,
-  "sha256": "b710d93f229d8864ddd2f485fe4c2f88e263c8cf8e55bf95b4b62e65bdcaa0dc",
-  "sig": "MEUCIGFL1m0kitcDKloJwIO3TklT6SwgSCRRhsphQjzogqkGAiEA2OUYrSlVjfN5elsZ+IcLoUeP1392J0Rjwds5pm4UHxM=",
+  "build": 2026122602,
+  "version": "1.2.1",
+  "url": "https://givera.qzz.io/clock/c3/firmware/2026122602.bin",
+  "size": 1403792,
+  "sha256": "53fc120c159609daff33129ff1d963c439784e87852bd5dc3eadf80e0f02f973",
+  "sig": "MEUCIEdPCZWV9WkvZWOXRFjoNdjYzWKyLsqOBgVInUjpyIg2AiEAuYRnbZDuHCt0+Mtd9m321BaRBQEWWNFCQ4m5HK28qtU=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "暖纸主题界面；设置-固件升级支持版本列表分组与升降级；摇杆跟手优化"
+  "notes": "深灰蓝暗色界面；缩放滑动切页与双帧缓冲防闪；WiFi 子页转场"
 }
