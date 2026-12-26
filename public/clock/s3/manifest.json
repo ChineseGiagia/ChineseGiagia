@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "s3",
-  "build": 2026121206,
-  "version": "1.1.0",
-  "url": "https://givera.qzz.io/clock/s3/firmware/2026121206.bin",
-  "size": 2460864,
-  "sha256": "03fff481812f9120586c19dc9240034edfc66cfe8e8ca5125e22bfb3b3b751cd",
-  "sig": "MEQCIFb36H6OAf7PAy/IXJ1psqExoIq0MbSSblu9Co1HQUb6AiAVBnjDMO2AyQ3AOgt/9Iuph+f8+QMZ9eZELnGStKJ38A==",
+  "build": 2026122601,
+  "version": "1.2.0",
+  "url": "https://givera.qzz.io/clock/s3/firmware/2026122601.bin",
+  "size": 2484752,
+  "sha256": "5bfb5b75561f917457d08fdd94e5b169e6c99eeaf5b38e1935410053bc4b10da",
+  "sig": "MEUCIBCLTwISPxLwAowoHMJ+en5A7xUuvkGVRCeHjpjnFv9kAiEAs0WtJBbi06f8K9xRo1j45bS41F2AbVMq/OpX6k/4HIw=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "测试版：仅版本号提升，用于现场验证 OTA 下载/安装/总进度三条进度条，无功能改动"
+  "notes": "暖纸主题界面；设置-固件升级支持版本列表分组与升降级；音乐播放器新增实时音柱主题"
 }
