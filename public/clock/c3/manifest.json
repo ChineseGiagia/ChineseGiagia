@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "device": "c3",
-  "build": 2026121206,
-  "version": "1.0.0",
-  "url": "https://givera.qzz.io/clock/c3/firmware/2026121206.bin",
-  "size": 1328576,
-  "sha256": "6ecadc9847cba4dd5e476fd1fb49505022fd17ba3ae271bd0df70c266b420a04",
-  "sig": "MEUCIQCIwbP4tU8h31/PsAu7gAB1wqXRIdRRNBAyQxy6Bw4TNAIgDk0sCRhiz7S7Shr9z8PugQGn88KJxQSuMl4q14N59nc=",
+  "build": 2026122601,
+  "version": "1.2.0",
+  "url": "https://givera.qzz.io/clock/c3/firmware/2026122601.bin",
+  "size": 1401264,
+  "sha256": "b710d93f229d8864ddd2f485fe4c2f88e263c8cf8e55bf95b4b62e65bdcaa0dc",
+  "sig": "MEUCIGFL1m0kitcDKloJwIO3TklT6SwgSCRRhsphQjzogqkGAiEA2OUYrSlVjfN5elsZ+IcLoUeP1392J0Rjwds5pm4UHxM=",
   "min_build": 0,
   "mandatory": false,
-  "notes": "测试版：仅版本号提升，用于现场验证 OTA 下载/安装/总进度三条进度条，无功能改动"
+  "notes": "暖纸主题界面；设置-固件升级支持版本列表分组与升降级；摇杆跟手优化"
 }
