@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://givera.qzz.io/clock/manifest.schema.json",
-  "title": "ESP32 Clock OTA manifest (CONTRACT-1.2)",
-  "description": "sig = base64(DER(ECDSA-P256-SHA256 over ASCII(lowercase_hex(SHA256(firmware))))) --- 签名对象是 64 字符小写十六进制字符串，不是固件字节、也不是 manifest 文本。",
+  "title": "ESP32 Clock OTA manifest (CONTRACT-1.3)",
+  "description": "最新固件指针，严格 11 字段、顺序不变。sig = base64(DER(ECDSA-P256-SHA256 over ASCII(lowercase_hex(SHA256(firmware))))) --- 签名对象是 64 字符小写十六进制字符串，不是固件字节、也不是 manifest 文本。历史版本与分组见同目录 versions.json（versions.schema.json）。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "device", "build", "version", "url", "size", "sha256", "sig", "min_build", "mandatory", "notes"],

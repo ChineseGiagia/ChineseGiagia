@@ -1,0 +1,133 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://givera.qzz.io/clock/versions.schema.json",
+  "title": "ESP32 Clock OTA versions.json (CONTRACT-1.3)",
+  "description": "多版本清单。releases 顺序由服务端保证：按 groups 顺序分组、组内 build 降序；同 build 只出现一次；每组 release 的 group_name 必须等于 groups 中同 id 的 name；当前 manifest.json 的 build 必须出现在 releases 中。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "device",
+    "updated_at",
+    "groups",
+    "releases"
+  ],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "device": {
+      "type": "string",
+      "enum": [
+        "s3",
+        "c3"
+      ]
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "最近一次发布写入时间，ISO 8601 带时区"
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "版本分组定义，顺序即展示顺序；当前为 stable(稳定版)、testing(测试版)、archive(历史版本)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "releases": {
+      "type": "array",
+      "minItems": 1,
+      "description": "全部可下载版本（已发布历史版本全部保留，建议不超过 20 条）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "build",
+          "version",
+          "group",
+          "group_name",
+          "url",
+          "size",
+          "sha256",
+          "sig",
+          "min_build",
+          "mandatory",
+          "notes",
+          "published_at"
+        ],
+        "properties": {
+          "build": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "group": {
+            "type": "string",
+            "minLength": 1,
+            "description": "必须是 groups 中某个 id"
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "与 groups 中该 id 的 name 一致"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sig": {
+            "type": "string",
+            "minLength": 1,
+            "description": "base64(DER) ECDSA P-256/SHA-256，Mode A（签名对象为 sha256 字段的 64 个 ASCII 字符）"
+          },
+          "min_build": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "该 build 的发布时间，ISO 8601 带时区"
+          }
+        }
+      }
+    }
+  }
+}

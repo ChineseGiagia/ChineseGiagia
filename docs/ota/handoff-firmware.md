@@ -1,4 +1,4 @@
-# OTA 固件端交接契约（CONTRACT-1.2）—— 给固件 AI 的唯一文件
+# OTA 固件端交接契约（CONTRACT-1.3）—— 给固件 AI 的唯一文件
 
 > ## 📌 固定入口：永远只有这一个文件
 >
@@ -11,6 +11,10 @@
 > - 本文**自包含**：URL、manifest 字段、签名规则、已签名测试向量、根证书 PEM、HTTP/TLS 实测、发布回滚、变更记录都在这一份里，不需要再找别的文件。
 > - **文件名和路径固定，不要改名**（改名会断掉上面的链接）。内容要改时**只在文件内升版本号**，并把变更写进 §11。
 > - 契约变化必须升版本号并在此登记；服务器侧保证**向后兼容最近 3 个 build**。
+>
+> **v1.3 变更（2026-12-26，新增 versions.json 多版本清单；manifest.json 字段/顺序/含义完全不变）**：
+> 新增 `<base>/<device>/versions.json`（§2.1），列出全部可下载版本并按 `stable`/`testing`/`archive` 分组；设备"设置 → 固件升级"按 §2.2 流程显示分组列表并可升级/降级，自动检查只提示不自动下载。
+> `manifest.json` 仍是"最新版本指针"，严格 11 字段不变；旧固件只读 manifest 的升级逻辑继续可用。当前线上分组：S3 2026121206(testing) + 2026121205/2026121203(archive)；C3 2026121206(testing) + 2026121205/2026121204/2026121203/2026121202(archive)；暂无 stable。
 >
 > **v1.2 变更（2026-12-12，只做澄清与补充，设备端行为与 v1.1 完全相同）**：
 > 把 `sig` 的签名对象**明确钉死为 Mode A**（`ASCII(lowercase_hex(SHA256(firmware)))`，DER 编码）——§3 一直就是这个定义，从不存在“对 manifest 签名”的版本；
@@ -27,7 +31,7 @@
 
 | 角色 | 负责 | 不负责 |
 | --- | --- | --- |
-| 网页 AI（本仓库） | 站点、`docs/ota/` 文档与脚本、`public/clock/` 下的 manifest 生成、发布/回滚、验收脚本 | 不写 ESP32 固件代码 |
+| 网页 AI（本仓库） | 站点、`docs/ota/` 文档与脚本、`public/clock/` 下的 manifest.json 与 versions.json 生成、发布/回滚、验收脚本；保留全部历史 .bin | 不写 ESP32 固件代码 |
 | 固件 AI | S3/C3 的 HTTP 客户端、验签、A/B 分区刷写、ESP-NOW 转发、失败回退 | 不改服务器 URL/manifest 格式（要改先提需求，走 §10） |
 | 你（人） | 私钥离线备份、把固件交给我发布、拍板上线 | Cloudflare 侧**不用再操作**（不建桶、不绑卡、不装 wrangler） |
 
@@ -36,10 +40,9 @@
 ## 1. URL（永久，发布后不再覆盖）
 
 ```
-生产 prod : https://givera.qzz.io/clock/s3/manifest.json
-            https://givera.qzz.io/clock/s3/firmware/<build>.bin
-            https://givera.qzz.io/clock/c3/manifest.json
-            https://givera.qzz.io/clock/c3/firmware/<build>.bin
+生产 prod : https://givera.qzz.io/clock/<device>/versions.json      # 多版本清单（全部可下载版本 + 分组）
+            https://givera.qzz.io/clock/<device>/manifest.json      # 最新版本指针（11 字段）
+            https://givera.qzz.io/clock/<device>/firmware/<build>.bin
 预发 staging: https://givera.qzz.io/clock-staging/...（同上路径）
 ```
 
@@ -82,6 +85,72 @@
 | `notes` | string | 可空 | 只用于显示 |
 
 **解析要求**：不要假设字段顺序（服务器生成时顺序固定，但你按 key 取值）；**未知/多余字段必须忽略**而不是报错；缺任何必需字段 → 拒绝升级。
+
+### 2.1 versions.json 契约（多版本清单，CONTRACT-1.3 新增）
+
+URL：`https://givera.qzz.io/clock/<device>/versions.json`（staging 为 `/clock-staging/...`），响应头 `Cache-Control: no-store, no-cache, must-revalidate`、`application/json; charset=utf-8`。JSON Schema：[versions.schema.json](versions.schema.json)。
+
+```json
+{
+  "schema": 1,
+  "device": "s3",
+  "updated_at": "2026-12-26T01:10:00+08:00",
+  "groups": [
+    { "id": "stable", "name": "稳定版" },
+    { "id": "testing", "name": "测试版" },
+    { "id": "archive", "name": "历史版本" }
+  ],
+  "releases": [
+    {
+      "build": 2026121206,
+      "version": "1.1.0",
+      "group": "testing",
+      "group_name": "测试版",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026121206.bin",
+      "size": 2439305,
+      "sha256": "64位小写十六进制",
+      "sig": "base64(DER)",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "测试版",
+      "published_at": "2026-12-12T21:53:12+08:00"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 约束 / 设备端用法 |
+| --- | --- | --- |
+| `schema` | int | 必须 `1`；否则视为无效清单，回退只读 manifest.json |
+| `device` | string | 必须等于自身 `s3`/`c3` |
+| `updated_at` | string | ISO 8601 带时区，仅显示/调试用 |
+| `groups` | array | `[{id,name}]`，顺序即展示顺序（当前 stable→testing→archive）；id 不重复、name 非空 |
+| `releases` | array | 全部可下载版本，**已按 groups 顺序分组、组内 build 降序**；同 build 唯一；建议最多 20 条 |
+| `build` | int | 目标 build；选择后重新拉 versions.json，按 build 精确匹配 release |
+| `version` | string | 显示用 |
+| `group` / `group_name` | string | 所属分组 id / 显示名；`group_name` 与 groups 中同 id 的 name 一致；显示时以 `group_name` 为准（也可用 groups 映射） |
+| `url` | string | 该 build 固件下载地址（直接用，不要自己拼）；应与 manifest 同规则 |
+| `size` / `sha256` / `sig` | — | 与 manifest 完全相同语义；**每次安装都必须校验 size、sha256、Mode A 签名**（升级和降级一样） |
+| `min_build` | int | 仅允许安装 `build >= min_build` 的版本；降级同样受此约束 |
+| `mandatory` | bool | 提示用；自动检查仍只提示不自动下载 |
+| `notes` | string | 显示用 |
+| `published_at` | string | ISO 8601 带时区，显示用 |
+
+**清单合法性要求**：`schema=1`、`device` 等于自身、`groups`/`releases` 非空、每个 release 字段齐全且 `group` 在 groups 中、`group_name` 与 groups 一致、`url` 与 `build` 匹配、`size>0`、`sha256` 64 位小写 hex、`sig` 非空、`min_build <= build`、`mandatory` 为布尔。**未知字段忽略**；解析失败/超时/非 200/非 JSON → 回退为"只读 manifest.json 的单版本模式"，不要卡死设置页。
+**当前 manifest.build 一定在 releases 中**，且同 build 的 size/sha256/sig/url/version 与 manifest 完全一致（服务器侧校验保证）。
+
+### 2.2 设备端多版本流程（CONTRACT-1.3）
+
+1. **自动检查**（联网对时/后台）：只拉 `manifest.json`（或先 versions.json 失败回退 manifest）比较 build；发现新版本只设"有新版本"提示并显示当前版本，**不得自动下载/重启**。
+2. **设置 → 固件升级**：拉 `versions.json`（失败回退 `manifest.json`，把它当单版本清单展示）；显示当前固件 build/version；按 `groups` 顺序分组列出 release（带 build/version/group_name/notes 等短字段，标记当前版本与可升级/可降级）。
+3. **选择与安装**：当前正在运行的 build **不可选/不可重复安装**。用户确认后**重新拉一次 versions.json**，按所选 build 找到对应 release（不要用旧列表缓存），然后下载 `release.url` → 校验 `size` + `sha256` + Mode A `sig`（降级也必须完整校验）→ 写入/切换分区。
+4. **可升级/可降级规则**：
+   - 升级：`target.build > current_build`；
+   - 降级：`target.build < current_build` 且 **`target.build >= target.min_build`**，并完整校验 `size` + `sha256` + Mode A `sig`；设备可自行按空间/策略只允许降级到 `archive` 中的版本，但服务器清单提供全部历史版本。
+   - `target.build < target.min_build` 一律拒绝。
+5. **失败提示**：分别提示"已是最新版本"/"升级失败：<原因>"/"连不上 WiFi"；下载失败按 Range 续传逻辑处理（同 §5），换 build 必须从头下载。
+6. **C3 资源限制**：C3 无 PSRAM，解析 versions.json 时**不要**把整份 JSON（含长 notes/sig）全部驻留内存后常驻；列表只存 build/version/group/group_name/notes(截断)/min_build 等短字段，`url/sha256/sig` 在选中后重拉清单时临时读取；160x128 屏用可滚动列表，列表项保持单行/少量行，不要一次画全部 release。
+7. **向后兼容**：只读 manifest.json 的旧固件继续正常工作；服务器 manifest 的 11 字段/顺序/含义不变。设备新固件按 §2.2 实现；若 versions.json 是任何异常，保持旧流程可用。
 
 ---
 
@@ -176,16 +245,18 @@ openssl dgst -sha256 -verify ota-public.pem -signature sig.der msg.txt
 2. 收到 `200` 但 body 是 HTML（被劫持/被 WAF 拦截页）→ 用 `sha256` 校验自然失败；**绝不能不看状态码就刷**。
 3. 中途断网 → 用 `Range` 从已有字节继续；服务器回 `206` 就续传，回 `200` 就整包重下。
 4. `size` 与实际字节数不一致 → 失败。
-5. `build <= local_build` → 不升级（除非 `mandatory` 且 `build > local_build`）。
+5. `build <= local_build` → 不升级（除非 `mandatory` 且 `build > local_build`）；**多版本手动降级**只在用户从 versions.json 列表中明确选择更低 build 时允许，且必须满足 `target.build >= target.min_build` 并完整校验 size/sha256/sig。
 6. `build < min_build` → 拒绝（防止刷回会被封的旧版）。
 7. TLS 证书校验**不许跳过**；**先 SNTP 对时再走 TLS**（ESP32 时间不对会直接验不过证书）。
 8. C3 刷写前必须检查剩余空间（4MB flash、LittleFS 分区不能删）；空间不够时只提示"有新固件"，不要动分区表。
+9. versions.json 解析失败 / 下载失败 / 超时 → 回退 manifest.json 单版本模式（仅提示 + 手动升级入口），不得让设置页卡死或自动重试刷机。
+10. 当前正在运行的 build 永远不可安装（即使列表里出现也不能选）。
 
 ---
 
 ## 6. 两台设备的分工建议（服务器侧视角）
 
-- **C3**：长期在线，负责轮询自己的 manifest；空间够就自己升，不够就置"有新固件"标志。
+- **C3**：长期在线，负责轮询自己的 manifest；空间够就自己升，不够就置"有新固件"标志。C3 无 PSRAM：多版本列表只存短字段，选中后重拉 versions.json 取该 build 的 url/sha256/sig，见 §2.2 第 6 条。
 - **S3**：常不在线，回家连上 WiFi 后：① 检查自己的 manifest 并升级；② 检查 C3 的 manifest，若 C3 还没升，则**下载 C3 固件 → 先按 §3 验签 → 再经 ESP-NOW 转发给 C3**（服务器不区分是谁来下载）。
 - S3 转发前必须做完整 `sha256 + sig` 校验，不要只比大小。
 
@@ -234,9 +305,16 @@ UM/I2O2dgq43mLyjj0xMqTQrbO/7lZsm
 ## 9. 服务器侧验收（网页 AI 跑）
 
 ```powershell
-.\docs\ota\verify.ps1 -Env staging -Device s3   # 7 项全过
+# 不联网校验仓库里的 manifest/versions/全部 .bin/_headers（提交前必跑）
+.\docs\ota\verify.ps1 -Local -Env prod -Device s3
+.\docs\ota\verify.ps1 -Local -Env prod -Device c3
+
+# 联网验收（DNS/TLS/manifest/固件/Range/SHA/404 + versions.json 及每个 release 的 .bin）
+.\docs\ota\verify.ps1 -Env staging -Device s3
 .\docs\ota\verify.ps1 -Env staging -Device c3
 ```
+
+`versions.json` 相关校验：200/JSON/no-store/非 HIT；`schema/device/groups/releases` 结构；排序（groups 顺序 + build 降序）、同 build 唯一、`group_name` 与 groups 一致、`url` 与 build 匹配、`published_at` 格式；manifest build 在 releases 且 size/sha256/sig/url/version 完全一致；每个 release 的 `.bin` HTTP 200、无压缩、长度与 size 一致、SHA-256 一致。旧版 1~7 项检查全部保留。
 
 ---
 
@@ -252,6 +330,7 @@ UM/I2O2dgq43mLyjj0xMqTQrbO/7lZsm
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| **v1.3** | 2026-12-26 | 新增 `<device>/versions.json` 多版本清单（stable/testing/archive 分组，全部历史版本保留）与设备端多版本选装/降级流程（§2.1、§2.2）；manifest.json 11 字段与签名规则完全不变；C3 无 PSRAM 列表约束；服务器 verify/publish 脚本支持 -Group/-Local 与 versions 校验。旧固件无需改动。 |
 | **v1.2** | 2026-12-12 | 单文件化（固定路径 + 固定文件名 + raw 链接永远最新）；`sig` 明确钉死 Mode A（行为同 v1.1）；新增 §3.1 已签名测试向量、§4 TLS 1.2/404 实测、§7 内嵌根证书 PEM、§11 本表。**设备端不需要改代码** |
 | v1.1 | 2026-12-12 | 托管 R2 → Cloudflare Pages；基址改为 `https://givera.qzz.io`；字段/签名完全不变 |
 | v1.0 | 2026-12-12 | 初版契约（R2 + `/clock/` 路径 + Mode A 签名） |
@@ -265,5 +344,6 @@ UM/I2O2dgq43mLyjj0xMqTQrbO/7lZsm
 sha256 是否一致（Y/N）：
 签名验证结果（OK / 失败原因）：
 mbedtls_pk_verify 返回码：
+versions.json 已接入（Y/N，分组/排序/回退 manifest/当前版本不可选/降级 min_build 校验）：
 遇到的问题：
 ```

@@ -3,9 +3,11 @@
 > 目标：两台设备在能上网时自己去拉 `manifest.json` 和 `.bin`，服务器只读、无鉴权、无推送、无后台。
 > 本文给**明确推荐**、**可落地配置**、**可执行脚本**，并逐条回答你的 10 个问题。
 >
-> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1.2，唯一交接文件，发 raw 链接即可）＋ [manifest.schema.json](manifest.schema.json)。本文偏服务器侧，契约以那份为准。
+> **固件端（嵌入式 AI）只需读这份契约**：[handoff-firmware.md](handoff-firmware.md)（CONTRACT-1.3，唯一交接文件，发 raw 链接即可）＋ [manifest.schema.json](manifest.schema.json) / [versions.schema.json](versions.schema.json)。本文偏服务器侧，契约以那份为准。
 >
 > **2026-12-12 变更**：托管改成**现有的 Cloudflare Pages 站点**（免费、不绑银行卡），基址 `https://givera.qzz.io`，路径仍为 `/clock/...`。R2 方案保留为"以后可选升级"（§4b）。
+>
+> **2026-12-26 变更（CONTRACT-1.3，多版本 + 分组）**：新增 `<base>/<device>/versions.json` 列出全部可下载版本，分 `stable`（稳定版）/ `testing`（测试版）/ `archive`（历史版本）；`manifest.json` 仍是"最新版本指针"，严格 11 字段、顺序不变。**已发布的历史 .bin 全部保留**（`keepBuilds=0`），发布脚本改为合并更新 `versions.json`。固件端流程与字段见 [handoff-firmware.md](handoff-firmware.md)。
 
 ---
 
@@ -18,28 +20,33 @@
 | 域名 | `https://givera.qzz.io/clock/...`（生产）、`https://givera.qzz.io/clock-staging/...`（预发）。**证书不用再申请**，现成站点证书根就是 `GlobalSign ECC Root CA - R4`（本仓库已导出） |
 | 必须配的前提 | ① `public/_headers` 控制缓存/类型；② `functions/_middleware.js` 兜底：`/clock*` 下不存在的文件一律返回 **404 JSON**（本站默认会把未知路径回退成 200 的 index.html，设备会把 HTML 当固件）；③ 固件进 git（3 个 build 约 10MB） |
 | 固件签名 | 必须做。ECDSA P-256 离线签，设备验签后再刷（`sig` 字段） |
-| 发布脚本 | [publish-pages.ps1](publish-pages.ps1)（Pages 版，**当前用它**）；[publish.ps1](publish.ps1)（R2 版，可选）；[nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版） |
+| 多版本与分组 | 同目录新增 `versions.json`：全部可下载 build + 分组（stable/testing/archive）+ 每条完整校验信息；设备可升可降；历史 .bin 全部保留 |
+| 发布脚本 | [publish-pages.ps1](publish-pages.ps1)（Pages 版，**当前用它**，`-Group` 默认 `stable`）；[publish.ps1](publish.ps1)（R2 版，可选，不支持多版本）；[nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版） |
 
 ---
 
 ## 1. 架构
 
 ```
-ESP32-S3 ─┐                    ┌─ GET /clock/s3/manifest.json   (no-store)
-ESP32-C3 ─┼── HTTPS GET ──────▶│   GET /clock/s3/firmware/<build>.bin (immutable, Range)
-S3→C3 转发┘                    └─ GET /clock/c3/manifest.json / firmware/...
+ESP32-S3 ─┐                    ┌─ GET /clock/s3/versions.json   (no-store, 全部版本/分组)
+ESP32-C3 ─┼── HTTPS GET ──────▶│   GET /clock/s3/manifest.json   (no-store, 最新版本)
+S3→C3 转发┘                    │   GET /clock/s3/firmware/<build>.bin (immutable, Range)
+                               └─ GET /clock/c3/versions.json / manifest.json / firmware/...
 ```
 
 - 服务器**只存静态文件**，不判断版本、不下发、不记录设备。
-- 设备在能上网时：`GET manifest.json` → 对比 `build` → 需要则 `GET .bin` → 校验 `size`+`sha256`+`sig` → 刷写。
-- 设备 URL 写死在固件里，**永不改变**；变的是 manifest 里指向的 build。
+- 设备在能上网时：设置页"固件升级" `GET versions.json`（失败则回退 `manifest.json` 当单版本）→ 显示分组和当前版本 → 用户选目标 build → 重新拉 `versions.json` 按 build 找 release → `GET .bin` → 校验 `size`+`sha256`+`sig` → 刷写。自动检查只拉 manifest/versions 提示，不自动下载。
+- 设备 URL 写死在固件里，**永不改变**；变的是 versions.json/manifest 的内容。
+- 降级也走同一流程，但必须 `target.build >= target.min_build`，且仍完整校验 `size`/`sha256`/ECDSA Mode A 签名；当前正在运行的 build 不允许重复安装。
 
 ### URL（永久不变）
 
 ```
 # 生产
+https://givera.qzz.io/clock/s3/versions.json
 https://givera.qzz.io/clock/s3/manifest.json
 https://givera.qzz.io/clock/s3/firmware/2026121201.bin
+https://givera.qzz.io/clock/c3/versions.json
 https://givera.qzz.io/clock/c3/manifest.json
 https://givera.qzz.io/clock/c3/firmware/2026121202.bin
 
@@ -67,15 +74,17 @@ https://givera.qzz.io/clock-staging/s3/manifest.json
 ### Pages 站点里的路径（当前方案）
 
 ```
-public/clock/s3/manifest.json
+public/clock/s3/versions.json        ← 全部可下载版本（多版本清单，no-store）
+public/clock/s3/manifest.json        ← 最新版本指针（11 字段，no-store）
 public/clock/s3/firmware/2026121201.bin
+public/clock/c3/versions.json
 public/clock/c3/manifest.json
 public/clock/c3/firmware/2026121202.bin
 public/clock-staging/...            ← 预发，结构和 clock/ 一模一样
 public/_headers                     ← 响应头规则（进仓库）
 ```
 
-本地备份：`docs/ota/backups/<env>/<device>/manifest-<build>-<时间>.json`；旧的 `.bin` 超出 3 个后只留在 git 历史里。
+**所有已发布版本的 `.bin` 都保留**（`ota.config.json` 的 `keepBuilds=0`），`versions.json` 引用的每个文件都必须真实存在。本地备份：`docs/ota/backups/<env>/<device>/manifest-<build>-<时间>.json` 与 `versions-<时间>.json`。
 
 ### R2 桶内对象（可选方案，绑卡后才用）
 
@@ -114,6 +123,47 @@ clock/c3/history/2026121202.json
 - `device` ∈ `s3|c3`；`build` 单调递增；`size` = 实际字节数；`sha256` = 原始字节 SHA-256；
 - `url` 必须等于线上真实地址；`mandatory` 是布尔；`min_build` ≤ `build`。
 
+### versions.json（多版本清单，CONTRACT-1.3）
+
+同目录的 `versions.json` 列出**所有仍可下载的版本**，设备设置页据此显示分组列表。字段定义见 [versions.schema.json](versions.schema.json)：
+
+```json
+{
+  "schema": 1,
+  "device": "s3",
+  "updated_at": "2026-12-26T01:10:00+08:00",
+  "groups": [
+    { "id": "stable", "name": "稳定版" },
+    { "id": "testing", "name": "测试版" },
+    { "id": "archive", "name": "历史版本" }
+  ],
+  "releases": [
+    {
+      "build": 2026121206,
+      "version": "1.1.0",
+      "group": "testing",
+      "group_name": "测试版",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026121206.bin",
+      "size": 2439305,
+      "sha256": "64位小写十六进制",
+      "sig": "base64(DER)",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "测试版",
+      "published_at": "2026-12-12T21:53:12+08:00"
+    }
+  ]
+}
+```
+
+约束（`publish-pages.ps1` 生成时保证、`verify.ps1` 校验）：
+- `schema`=1；`device` 与目录一致；`groups` 顺序固定为 **stable → testing → archive**（来自 `ota.config.json`，可调整）；每个 group id 唯一、name 非空；
+- `releases` 排序：先按 `groups` 顺序分组，同组内 `build` **降序**；同一 build 只出现一次；建议总数 ≤ 20；
+- 每条 release 的 12 个字段（build/version/group/group_name/url/size/sha256/sig/min_build/mandatory/notes/published_at）齐全；`group` 必须在 `groups` 中；`group_name` 必须等于该组 `name`；`url` 必须精确等于 `https://<host><basePath>/<device>/firmware/<build>.bin`；
+- 每个 release 的 `.bin` 必须真实存在，`size`、`sha256` 与文件一致，`sig` 为有效 ECDSA Mode A 签名；
+- 当前 `manifest.json` 的 `build` **必须**出现在 `releases` 中，且 `size/sha256/sig/url/version` 与 manifest 完全一致；
+- `published_at` 为 ISO 8601 带时区（脚本用该 build 的 git 提交时间/当前时间）。
+
 ---
 
 ## 4. 部署 A：Cloudflare Pages（免费、不绑卡，当前采用）
@@ -122,7 +172,7 @@ clock/c3/history/2026121202.json
 
 | 文件 | 作用 |
 |---|---|
-| `public/_headers` | manifest → `no-store`、`application/json; charset=utf-8`；固件 → `immutable`、`application/octet-stream` |
+| `public/_headers` | manifest 与 versions → `no-store`、`application/json; charset=utf-8`；固件 → `immutable`、`application/octet-stream` |
 | `functions/_middleware.js` 的 `/clock*` 分支 | 不存在的路径返回 **404 JSON**（本站默认会回退成 200 的 index.html，实测 `/deep/random/nope.bin` 也是 200 HTML） |
 | `public/clock/`、`public/clock-staging/` | 固件和 manifest 的实际存放目录 |
 
@@ -132,20 +182,21 @@ clock/c3/history/2026121202.json
 cd docs\ota
 
 # 1) 先发预发（固件、build、版本、备注、签名由固件 AI 提供）
+#    -Group 可选 stable（默认）/testing/archive；-GroupName 可临时覆盖该组显示名
 .\publish-pages.ps1 -Env staging -Device s3 -FirmwarePath E:\fw\s3.bin `
-    -Build 2026121201 -Version 1.1.1 -Signature "<base64>" -Notes "修复录像停止问题"
+    -Build 2026121201 -Version 1.1.1 -Group testing -Signature "<base64>" -Notes "修复录像停止问题"
 
-# 2) 等 1~2 分钟 Pages 自动构建完，再跑验证（7 项全绿才继续）
+# 2) 等 1~2 分钟 Pages 自动构建完，再跑验证（全部通过才继续）
 .\verify.ps1 -Env staging -Device s3
 
 # 3) 同样命令把 -Env 换成 prod
 ```
 
-`publish-pages.ps1` 做的事：校验固件（空文件/超 25MiB 直接拒绝）→ 算 SHA-256 → 按契约字段顺序生成 manifest 并自检 → 备份旧 manifest → 拷进 `public/` → 只保留最近 `keepBuilds`（默认 3）个 build → `git commit` + `git push`。
+`publish-pages.ps1` 做的事：校验固件（空文件/超 25MiB 直接拒绝）→ 算 SHA-256 → `-Group` 校验（必须在 `ota.config.json` 的 groups 中）→ 按契约字段顺序生成 manifest 并自检 → 读旧 `versions.json`，保留历史 release、同 build 替换、插入本次条目、按 groups 顺序 + build 降序排序 → 核对所有被引用的历史 `.bin` 存在且 size/sha256 一致 → 备份旧 manifest 与旧 versions.json → 写 `manifest.json`、`versions.json` 并拷入固件 → `keepBuilds=0` 保留全部 `.bin` → `git add` 固件/manifest/versions → `git commit`（消息含 `[group]`）+ `git push`（可用 `-NoPush`）。`-DryRun` 只打印将生成的 manifest 与 versions.json，**不改仓库**。
 
 **原子性与回滚**：Pages 新部署就绪前的请求全部由旧部署应答，不会出现"manifest 已指向新固件、固件还没传上去"的中间态。回滚 = `git revert <发布提交>` 再 push，或把 `backups/` 里的旧 manifest 拷回 `public/` 重发。
 
-**已知局限**：单文件 25MiB（固件 2.4MB，没问题）；固件进 git（3 个 build 约 10MB）；每次发布整站构建 1~2 分钟。要绕开这些再升级到 R2（§4b）。
+**已知局限**：单文件 25MiB（固件 2.4MB，没问题）；固件进 git（全部历史 build 约 2MB × N，当前 S3 3 个 + C3 5 个）；每次发布整站构建 1~2 分钟。要绕开这些再升级到 R2（§4b，但 R2 脚本未适配多版本）。
 
 ---
 
@@ -369,9 +420,11 @@ curl -sSI $B/s3/firmware/2026121201.bin
 # 期望：HTTP/2 200 / content-length: <与 manifest.size 一致> / content-type: application/octet-stream /
 #       cache-control: public, max-age=31536000, immutable / accept-ranges: bytes / 没有 content-encoding
 
-# manifest：必须 no-store，且不是 HIT
+# manifest / versions：必须 no-store，且不是 HIT
 curl -sSI $B/s3/manifest.json | grep -Ei 'HTTP/|cache-control|cf-cache-status|content-type'
 curl -sS  $B/s3/manifest.json | python3 -m json.tool
+curl -sSI $B/s3/versions.json | grep -Ei 'HTTP/|cache-control|cf-cache-status|content-type'
+curl -sS  $B/s3/versions.json | python3 -m json.tool
 
 # 整包下载 + SHA-256（与 manifest.sha256、本地源文件三方一致）
 curl -sS -o fw.bin $B/s3/firmware/2026121201.bin
@@ -390,7 +443,8 @@ openssl s_client -connect givera.qzz.io:443 -servername givera.qzz.io -showcerts
 ```
 
 Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
-（prod 换 `-Env prod`；只查域名 + 证书链 + 根 CA 用 `-CertOnly`）。
+（prod 换 `-Env prod`；只查域名 + 证书链 + 根 CA 用 `-CertOnly`；不联网校验仓库里的 manifest/versions/所有 .bin/`_headers` 用 `-Local -Env prod`）。
+
 
 ---
 
@@ -401,7 +455,7 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 - **R2（可选升级）**：免费额度 10GB 存储 + 每月 100 万次 Class A + 1000 万次 Class B 操作，完全用不完。带宽不收费（对 CDN 输出）。
 - **VPS**：1 核 1GB、1Mbps 都够；主要开销是首月装环境。带宽峰值 = 一次下载 2.5MB，几乎瞬发。
 - **并发**：最多 2–3 个同时下载，不需要任何调优。真担心被刷，就加限速/限并发，设备侧本来就有超时重试。
-- **保留**：最近 3 个 build ≈ 7.5MB（Pages 方案下仓库会多这 7.5MB，可以常年不清）。
+- **保留**：全部已发布 build（多版本契约要求历史版本全部可下载）；当前 S3 3 个 + C3 5 个约 10MB，按 2.4MB/个估算每 10 个约 20MB，Pages 单站 2 万文件上限远未到。
 
 ---
 
@@ -417,6 +471,8 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 - [ ] 固件 `sha256` 三方一致（本地/线上/manifest）
 - [ ] `sig` 非空，设备端验签通过
 - [ ] 发布脚本 dry-run + staging 通过后再 prod
+- [ ] versions.json 为 200 / json / no-store / 非 HIT，分组与排序合法
+- [ ] versions.json 每个 release 的 .bin 可下载且 size/sha256 匹配，manifest 的 build 在 releases 中
 - [ ] 旧 build 仍可下载（抽查倒数第 2 个）
 - [ ] 证书监控/OTA 成功率监控已挂
 
@@ -439,3 +495,48 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 13. **编辑 `.ps1` 会丢 UTF-8 BOM 导致脚本直接语法报错**（2026-12-12 实测）：这些脚本必须带 BOM 存盘，否则 Windows PowerShell 5.1 按 ANSI 读中文 → 乱码 + `Unexpected token`。用编辑器/工具改完务必确认 `Get-ChildItem docs\ota\*.ps1` 全部 `BOM=True`，或跑一遍 `powershell -File` 自检。
 14. **`param()` 默认值里 `$PSScriptRoot` 可能是空串**（PS 5.1 用 `-File` 调用时实测）：`[string]$KeyDir = (Join-Path $PSScriptRoot 'keys')` 会直接抛 `Cannot bind argument to parameter 'Path'`。`sign-firmware.ps1` 已改成 param 之后再算目录。
 15. **已经上过线的固件 URL 删不掉**（2026-12-12 实测）：`.bin` 带 `immutable` 一年缓存，你 `git rm` + 部署成功后，边缘节点照样 `cf-cache-status: HIT` 返回旧字节（`Age` 还在涨）。所以**生产路径上不要放探测文件**；真要清理只能 Cloudflare 后台 Purge。这也说明「旧 build 永远可下载」是天然成立的，下线坏版本要改 manifest。
+
+
+---
+
+## 14. 另一个维护网站的 AI 需要做什么（接手清单）
+
+> 目标：换一个 AI 维护 `E:\MY\HTML\givera-website` 时，只读本文 + [handoff-firmware.md](handoff-firmware.md) 就能安全发布，不破坏设备。
+
+**绝对不要做**
+- 不改 `<device>/manifest.json` 的 11 个字段、顺序和含义；不要手改 manifest/versions，一律用 `docs/ota/publish-pages.ps1`。
+- 不删除或覆盖已发布的 `.bin`；保持 `keepBuilds=0`（历史版本全部可下载）。下线坏版本通过把它的 release 归到 `archive` 分组/改展示实现，`.bin` 仍留在 `versions.json` 里，不要从 releases 里删 build。
+- 不删 `public/_headers` 里 versions.json 的 `no-store` 规则；不写路径中间带 `*` 的 `_headers` 规则（Pages 实测不可靠）。
+- 不覆盖 `public/clock/` 与 `public/clock-staging/` 下未在本次发布范围内的文件；不在 prod 上放探测文件；不跳过 `verify.ps1` 直接推生产。
+- 保留 `.ps1` 的 **UTF-8 BOM**（Windows PowerShell 5.1 无 BOM 会把中文读成乱码导致语法错误）；JSON/MD 用 UTF-8 无 BOM。
+
+**发新固件（每次照做）**
+1. 确认固件 AI 给的 `firmware.bin`、`build`（必须大于当前 manifest.build）、`version`、`sig`（Mode A，base64 DER）、`notes`、分组（`stable`/`testing`/`archive`，临时测试版用 `testing`）。
+2. 先 DryRun 预览：`cd docs\ota; .\publish-pages.ps1 -Env staging -Device s3 -FirmwarePath <path> -Build <b> -Version <v> -Group testing -Signature "<sig>" -Notes "<notes>" -DryRun`，确认打印的 manifest 字段顺序与 versions.json 合并结果正确。
+3. 去掉 `-DryRun` 发布到 staging（脚本会备份旧 manifest/versions、写文件并本地 commit；默认接着 `git push`，想先审阅就加 `-NoPush`，确认后手动 `git push origin HEAD`）。
+4. Pages 自动部署 1~2 分钟后运行 `.\verify.ps1 -Env staging -Device <s3|c3>`；全绿后再用 `-Env prod` 同样发布并验证。
+5. 发布后 `git status` 确认仅 OTA 相关文件；把 commit、校验结果、URL 回执给用户/固件 AI。
+
+**手动校验（不联网，提交前必跑）**
+```powershell
+.\verify.ps1 -Local -Env prod -Device s3
+.\verify.ps1 -Local -Env prod -Device c3
+```
+它会检查本地 manifest/versions 结构、排序、分组、每个 release 的 `.bin` 存在与 size/sha256、`_headers` 的 no-store、manifest.build 在 releases 中。需要联网的完整验收用不带 `-Local` 的命令。
+
+**新增/调整分组**
+- 改 `docs/ota/ota.config.json` 的 `groups`（顺序即展示顺序，id 用小写英文），并同步更新 `public/clock*/<device>/versions.json` 里已有 release 的 `group`/`group_name`（或用 `-GroupName` 临时覆盖某组显示名，脚本会同步该组所有条目）。改完跑 `verify.ps1 -Local`。
+- 新增设备类型时需同时改 `ota.config.json`、`publish-pages.ps1` 的 device 校验、`verify.ps1` 的 device 枚举、`functions/_middleware.js` 的路径覆盖与 `public/_headers`。
+
+**回滚**
+- 单次发布回滚：`git revert <发布提交>` 再 push（Pages 原子部署），或把 `docs/ota/backups/<env>/<device>/` 里旧 manifest/versions 拷回 `public/` 重发并提交。
+- 只调分组/下架某版本：用脚本同 build 重新发布登记一次（同 build 替换条目），不要删除 `.bin`。
+
+---
+
+## 15. 常见坑（多版本补充）
+
+16. **versions.json 被 CDN 缓存**：设备看不到新版本/仍列旧列表。`_headers` 必须给每个 `<base>/<device>/versions.json` 明确写 `Cache-Control: no-store, no-cache, must-revalidate`，且 `verify.ps1` 检查 `cf-cache-status` 不是 HIT。
+17. **只改 manifest 不改 versions.json**：设备列表里找不到当前 build，`verify.ps1` 会失败。必须用 `publish-pages.ps1` 成对更新；`manifest.build` 必须在 `releases` 中且 size/sha256/sig/url/version 完全一致。
+18. **删掉历史 .bin**：`versions.json` 里仍引用它时，设备选到该版本下载 404。发布脚本发布前会逐个核对被引用 .bin 的存在与 size/sha256，缺了会拒绝发布——先 `git show <commit>:<path>` 恢复，再发布。
+19. **手改 versions.json 的排序/group_name**：设备按 groups 顺序 + build 降序展示，`verify.ps1` 严格校验排序、同 build 唯一、`group_name` 与 groups 中 name 一致。改动请走脚本或改完立刻跑 `verify.ps1 -Local`。

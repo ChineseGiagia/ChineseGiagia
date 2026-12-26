@@ -1,6 +1,6 @@
 # OTA 只读静态文件的响应头（Cloudflare Pages 免费方案）
 # 生产路径 /clock/，预发路径 /clock-staging/
-# 说明：manifest 必须 no-store；固件必须长缓存 + immutable；.bin 不能被压缩、不能改 Content-Type
+# 说明：manifest 与 versions 必须 no-store；固件必须长缓存 + immutable；.bin 不能被压缩、不能改 Content-Type
 # 注意：Pages 的 _headers 对「路径中间带 * 」的匹配不可靠（实测 /clock/*/firmware/* 未生效），
 #       这里全部写成「确定前缀 + 末尾 /firmware/*」的明确规则。
 
@@ -20,6 +20,26 @@
   Access-Control-Allow-Origin: *
 
 /clock-staging/c3/manifest.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock/s3/versions.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock-staging/s3/versions.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock/c3/versions.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/clock-staging/c3/versions.json
   Cache-Control: no-store, no-cache, must-revalidate
   Content-Type: application/json; charset=utf-8
   Access-Control-Allow-Origin: *

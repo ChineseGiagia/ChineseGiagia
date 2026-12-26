@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "device": "s3",
+  "updated_at": "2026-12-26T01:10:11+08:00",
+  "groups": [
+    {
+      "id": "stable",
+      "name": "稳定版"
+    },
+    {
+      "id": "testing",
+      "name": "测试版"
+    },
+    {
+      "id": "archive",
+      "name": "历史版本"
+    }
+  ],
+  "releases": [
+    {
+      "build": 2026121206,
+      "version": "1.1.0",
+      "group": "testing",
+      "group_name": "测试版",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026121206.bin",
+      "size": 2460864,
+      "sha256": "03fff481812f9120586c19dc9240034edfc66cfe8e8ca5125e22bfb3b3b751cd",
+      "sig": "MEQCIFb36H6OAf7PAy/IXJ1psqExoIq0MbSSblu9Co1HQUb6AiAVBnjDMO2AyQ3AOgt/9Iuph+f8+QMZ9eZELnGStKJ38A==",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "测试版：仅版本号提升，用于现场验证 OTA 下载/安装/总进度三条进度条，无功能改动",
+      "published_at": "2026-12-12T21:53:12+08:00"
+    },
+    {
+      "build": 2026121205,
+      "version": "1.1.0",
+      "group": "archive",
+      "group_name": "历史版本",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026121205.bin",
+      "size": 2460864,
+      "sha256": "3e92f042d585102f755a7e6fc367f9f175dc782a9cfd3e50e0e417321335e8fd",
+      "sig": "MEUCIBMmG4wQ4zowWWiMwfW/CG91oVcV4aA82feosQRG9ahHAiEAoVEXTJ5wXR7jb+SQFKfUOUjiLVIxeckO6zfzUK8aoQw=",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "OTA progress UI: download/install/total bars, speed and ETA; up-to-date and failure shown separately",
+      "published_at": "2026-12-12T21:16:54+08:00"
+    },
+    {
+      "build": 2026121203,
+      "version": "1.1.0",
+      "group": "archive",
+      "group_name": "历史版本",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026121203.bin",
+      "size": 2456752,
+      "sha256": "549f79a102fd14de0fa86379ec67f26a68eb8384b20b4c275e2f00b2c19fb497",
+      "sig": "MEYCIQCXY6NlViAugkScsewLvLtgjfwKnjDFLLkN6verJ5tfiAIhAJoHThNyYvNfoHXmToo7u6/f8O44rZKLEkwwP78yi7Mp",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "S3 production OTA: dual slot, ECDSA Mode A, Range resume, pending-verify rollback",
+      "published_at": "2026-12-12T20:28:56+08:00"
+    }
+  ]
+}
