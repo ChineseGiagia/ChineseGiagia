@@ -1,13 +1,27 @@
 {
   "schema": 1,
   "device": "s3",
-  "updated_at": "2026-12-26T08:35:51+08:00",
+  "updated_at": "2026-12-26T18:32:20+08:00",
   "groups": [
     { "id": "stable", "name": "稳定版" },
     { "id": "testing", "name": "测试版" },
     { "id": "archive", "name": "历史版本" }
   ],
   "releases": [
+    {
+      "build": 2026122603,
+      "version": "1.2.2",
+      "group": "testing",
+      "group_name": "测试版",
+      "url": "https://givera.qzz.io/clock/s3/firmware/2026122603.bin",
+      "size": 2494192,
+      "sha256": "f2cf800f36ff4458cdbbfad0148fdad95fab46b621ecbc8df1f8e69ae5c1f07c",
+      "sig": "MEUCIHNHTO+SYglmGyZMX9hSKw9aNq+XHbhtRORi3kaEef5YAiEAz/Gx2ThMHG9DaK5Sjgn96VjbdwRD3TwEqoq7tV/yxH0=",
+      "min_build": 0,
+      "mandatory": false,
+      "notes": "深灰蓝暗色界面；缩放滑动切页与底部毛玻璃图标 dock；真实音柱主题；切页闪黑修复",
+      "published_at": "2026-12-26T18:32:20+08:00"
+    },
     {
       "build": 2026122602,
       "version": "1.2.1",
