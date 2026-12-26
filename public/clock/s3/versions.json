@@ -23,20 +23,6 @@
       "published_at": "2026-12-26T08:35:51+08:00"
     },
     {
-      "build": 2026122601,
-      "version": "1.2.0",
-      "group": "testing",
-      "group_name": "测试版",
-      "url": "https://givera.qzz.io/clock/s3/firmware/2026122601.bin",
-      "size": 2484752,
-      "sha256": "5bfb5b75561f917457d08fdd94e5b169e6c99eeaf5b38e1935410053bc4b10da",
-      "sig": "MEUCIBCLTwISPxLwAowoHMJ+en5A7xUuvkGVRCeHjpjnFv9kAiEAs0WtJBbi06f8K9xRo1j45bS41F2AbVMq/OpX6k/4HIw=",
-      "min_build": 0,
-      "mandatory": false,
-      "notes": "暖纸主题界面；设置-固件升级支持版本列表分组与升降级；音乐播放器新增实时音柱主题",
-      "published_at": "2026-12-26T08:21:45+08:00"
-    },
-    {
       "build": 2026121206,
       "version": "1.1.0",
       "group": "testing",
