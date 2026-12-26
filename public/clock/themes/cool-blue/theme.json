@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "cool-blue",
+  "name": "冷蓝深空",
+  "version": "1.0.0",
+  "author": "C_Clock",
+  "description": "冷酷深空蓝主题",
+  "palette": {
+    "bg": "#070D18",
+    "card": "#0F1A2B",
+    "card2": "#17263C",
+    "border": "#2A3F5C",
+    "text": "#E6F0FF",
+    "sub": "#8FA6C4",
+    "accent": "#46B5FF",
+    "accent2": "#2F7DF6",
+    "green": "#4FD1A5",
+    "yellow": "#F2C14E",
+    "red": "#FF6B6B",
+    "cyan": "#6FA8C8"
+  },
+  "font": {
+    "scale": 100
+  },
+  "icon": {
+    "style": "glow"
+  },
+  "animation": {
+    "style": "slide-zoom",
+    "duration_ms": 260,
+    "easing": "ease-out"
+  },
+  "wallpaper": {
+    "file": "themes/cool-blue/wallpaper.rgb565",
+    "width": 320,
+    "height": 240,
+    "format": "rgb565le",
+    "size": 153600,
+    "sha256": "739327ed09404aacdd7451e36592b05e50615ee1a31100ae7dbb55aab382cccb",
+    "preview": "themes/cool-blue/preview.jpg"
+  },
+  "files": [
+    {
+      "path": "themes/cool-blue/wallpaper.rgb565",
+      "size": 153600,
+      "sha256": "739327ed09404aacdd7451e36592b05e50615ee1a31100ae7dbb55aab382cccb"
+    }
+  ]
+}

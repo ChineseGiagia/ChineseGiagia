@@ -8,6 +8,8 @@
 > **2026-12-12 变更**：托管改成**现有的 Cloudflare Pages 站点**（免费、不绑银行卡），基址 `https://givera.qzz.io`，路径仍为 `/clock/...`。R2 方案保留为"以后可选升级"（§4b）。
 >
 > **2026-12-26 变更（CONTRACT-1.3，多版本 + 分组）**：新增 `<base>/<device>/versions.json` 列出全部可下载版本，分 `stable`（稳定版）/ `testing`（测试版）/ `archive`（历史版本）；`manifest.json` 仍是"最新版本指针"，严格 11 字段、顺序不变。**已发布的历史 .bin 全部保留**（`keepBuilds=0`），发布脚本改为合并更新 `versions.json`。固件端流程与字段见 [handoff-firmware.md](handoff-firmware.md)。
+>
+> **2026-12-26 变更（主题中心，仅生产副本）**：新增 `public/clock/themes/`（`index.json`、`<id>/theme.json`、`<id>/wallpaper.rgb565`、`<id>/preview.jpg`），首个主题 `cool-blue`（冷蓝深空）。主题只部署在生产路径 `/clock/themes/`，staging 不提供；用 `publish-theme.ps1` 发布，`verify.ps1` 在 `-Env prod` 时校验。
 
 ---
 
@@ -21,7 +23,8 @@
 | 必须配的前提 | ① `public/_headers` 控制缓存/类型；② `functions/_middleware.js` 兜底：`/clock*` 下不存在的文件一律返回 **404 JSON**（本站默认会把未知路径回退成 200 的 index.html，设备会把 HTML 当固件）；③ 固件进 git（3 个 build 约 10MB） |
 | 固件签名 | 必须做。ECDSA P-256 离线签，设备验签后再刷（`sig` 字段） |
 | 多版本与分组 | 同目录新增 `versions.json`：全部可下载 build + 分组（stable/testing/archive）+ 每条完整校验信息；设备可升可降；历史 .bin 全部保留 |
-| 发布脚本 | [publish-pages.ps1](publish-pages.ps1)（Pages 版，**当前用它**，`-Group` 默认 `stable`）；[publish.ps1](publish.ps1)（R2 版，可选，不支持多版本）；[nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版） |
+| 主题中心 | 生产 `/clock/themes/index.json` 列出主题；每个主题 `themes/<id>/theme.json`（≤4KB，no-store）+ 资源（`wallpaper.rgb565`、`preview.jpg`，可缓存）；仅生产提供 |
+| 发布脚本 | [publish-pages.ps1](publish-pages.ps1)（Pages 版固件，**当前用它**，`-Group` 默认 `stable`）；[publish-theme.ps1](publish-theme.ps1)（Pages 版主题，仅生产）；[publish.ps1](publish.ps1)（R2 版固件，可选，不支持多版本）；[nginx/publish-ota.sh](nginx/publish-ota.sh)（VPS 版） |
 
 ---
 
@@ -31,6 +34,8 @@
 ESP32-S3 ─┐                    ┌─ GET /clock/s3/versions.json   (no-store, 全部版本/分组)
 ESP32-C3 ─┼── HTTPS GET ──────▶│   GET /clock/s3/manifest.json   (no-store, 最新版本)
 S3→C3 转发┘                    │   GET /clock/s3/firmware/<build>.bin (immutable, Range)
+                               │   GET /clock/themes/index.json (no-store, 主题列表)
+                               │   GET /clock/themes/<id>/theme.json / 资源
                                └─ GET /clock/c3/versions.json / manifest.json / firmware/...
 ```
 
@@ -50,7 +55,13 @@ https://givera.qzz.io/clock/c3/versions.json
 https://givera.qzz.io/clock/c3/manifest.json
 https://givera.qzz.io/clock/c3/firmware/2026121202.bin
 
-# 预发（同一套规则，路径换成 /clock-staging/，验证通过再发生产）
+# 主题中心（仅生产，路径固定 /clock/themes/）
+https://givera.qzz.io/clock/themes/index.json
+https://givera.qzz.io/clock/themes/cool-blue/theme.json
+https://givera.qzz.io/clock/themes/cool-blue/wallpaper.rgb565
+https://givera.qzz.io/clock/themes/cool-blue/preview.jpg
+
+# 预发（同一套规则，路径换成 /clock-staging/，验证通过再发生产；staging 不提供主题）
 https://givera.qzz.io/clock-staging/s3/manifest.json
 ```
 
@@ -80,8 +91,12 @@ public/clock/s3/firmware/2026121201.bin
 public/clock/c3/versions.json
 public/clock/c3/manifest.json
 public/clock/c3/firmware/2026121202.bin
-public/clock-staging/...            ← 预发，结构和 clock/ 一模一样
-public/_headers                     ← 响应头规则（进仓库）
+public/clock/themes/index.json      ← 主题列表（no-store，仅生产）
+public/clock/themes/cool-blue/theme.json
+public/clock/themes/cool-blue/wallpaper.rgb565
+public/clock/themes/cool-blue/preview.jpg
+public/clock-staging/...            ← 预发，结构和 clock/ 一样（不含 themes）
+public/_headers                     ← 响应头规则（进仓库，含主题规则）
 ```
 
 **所有已发布版本的 `.bin` 都保留**（`ota.config.json` 的 `keepBuilds=0`），`versions.json` 引用的每个文件都必须真实存在。本地备份：`docs/ota/backups/<env>/<device>/manifest-<build>-<时间>.json` 与 `versions-<时间>.json`。
@@ -164,6 +179,86 @@ clock/c3/history/2026121202.json
 - 当前 `manifest.json` 的 `build` **必须**出现在 `releases` 中，且 `size/sha256/sig/url/version` 与 manifest 完全一致；
 - `published_at` 为 ISO 8601 带时区（脚本用该 build 的 git 提交时间/当前时间）。
 
+### 主题中心 themes（仅生产）
+
+主题只部署在生产 `/clock/themes/`，**staging 不提供**（任务/契约固定）；所有路径相对 OTA 基址 `https://givera.qzz.io/clock/`。
+
+```
+public/clock/themes/index.json              ← 主题列表，no-store
+public/clock/themes/<id>/theme.json         ← 主题描述，no-store，≤4096 字节
+public/clock/themes/<id>/wallpaper.rgb565   ← 资源（320x240 小端 RGB565 = 153600 字节），可缓存
+public/clock/themes/<id>/preview.jpg        ← 预览图（320x240 JPEG），可缓存
+```
+
+`GET /clock/themes/index.json`（2 空格缩进、UTF-8 无 BOM）：
+
+```json
+{
+  "schema": 1,
+  "device": "s3",
+  "updated_at": "2026-12-26T10:51:52Z",
+  "themes": [
+    {
+      "id": "cool-blue",
+      "name": "冷蓝深空",
+      "version": "1.0.0",
+      "description": "冷酷深空蓝主题",
+      "manifest": "themes/cool-blue/theme.json",
+      "preview": "themes/cool-blue/preview.jpg",
+      "size": 1091,
+      "sha256": "70ae57109c58931d55c22cd214d5299f17e5248e5f537b1dda977fad77663fd4",
+      "updated_at": "2026-12-26T10:51:52Z"
+    }
+  ]
+}
+```
+
+- `schema`=1、`device`=`s3`；`updated_at` 为 UTC ISO 8601（`yyyy-MM-ddTHH:mm:ssZ`）；`themes` 至少 1 项，`id` 唯一（小写字母/数字/连字符，最长 32）。
+- 每项的 `manifest` 必须是 `themes/<id>/theme.json`，`preview` 必须是 `themes/<id>/preview.jpg`；`size`/`sha256` 必须与 **theme.json 实际字节**（UTF-8，≤4096）一致。
+
+`GET /clock/themes/<id>/theme.json`（≤4096B，UTF-8 无 BOM）：
+
+```json
+{
+  "schema": 1,
+  "id": "cool-blue",
+  "name": "冷蓝深空",
+  "version": "1.0.0",
+  "author": "C_Clock",
+  "description": "冷酷深空蓝主题",
+  "palette": {
+    "bg": "#070D18", "card": "#0F1A2B", "card2": "#17263C", "border": "#2A3F5C",
+    "text": "#E6F0FF", "sub": "#8FA6C4", "accent": "#46B5FF", "accent2": "#2F7DF6",
+    "green": "#4FD1A5", "yellow": "#F2C14E", "red": "#FF6B6B", "cyan": "#6FA8C8"
+  },
+  "font": { "scale": 100 },
+  "icon": { "style": "glow" },
+  "animation": { "style": "slide-zoom", "duration_ms": 260, "easing": "ease-out" },
+  "wallpaper": {
+    "file": "themes/cool-blue/wallpaper.rgb565",
+    "width": 320, "height": 240, "format": "rgb565le",
+    "size": 153600,
+    "sha256": "739327ed09404aacdd7451e36592b05e50615ee1a31100ae7dbb55aab382cccb",
+    "preview": "themes/cool-blue/preview.jpg"
+  },
+  "files": [
+    {
+      "path": "themes/cool-blue/wallpaper.rgb565",
+      "size": 153600,
+      "sha256": "739327ed09404aacdd7451e36592b05e50615ee1a31100ae7dbb55aab382cccb"
+    }
+  ]
+}
+```
+
+约束（`publish-theme.ps1` 生成时校验、`verify.ps1` 在线/本地均校验）：
+- 必填字段：`schema`=1、`id`、`name`、`version`、`author`、`description`；`palette` 固定 12 个色值且均为 `#RRGGBB`；`font.scale`>0；`icon.style`、`animation.{style,duration_ms>0,easing}` 齐全。
+- `wallpaper` 固定 `320x240`、`format`=`rgb565le`、`size`=`153600`，`file` 必须是 `themes/<id>/` 下的安全相对路径且出现在 `files` 中，`preview`=`themes/<id>/preview.jpg`。
+- `files` 非空且唯一；每个路径都在 `themes/<id>/` 下（不许 `..`/反斜杠/绝对路径），`size`/`sha256` 与仓库中实际文件一致。
+- 资源响应：200、无 `Content-Encoding`、`Content-Length` 等于声明大小、SHA-256 一致；`wallpaper.rgb565` 用 `application/octet-stream`，`preview.jpg` 用 `image/jpeg`，`Cache-Control: public, max-age=86400`（或 immutable），并带 `Access-Control-Allow-Origin: *`。
+- `index.json` 与 `theme.json` 必须 `Cache-Control: no-store, no-cache, must-revalidate`、`application/json; charset=utf-8`、非 `HIT`。
+- `_headers` 里 `/clock/themes/index.json` 单独一条；每个主题由 `publish-theme.ps1` 维护 `# >>> theme: <id> >>>` … `# <<< theme: <id> <<<` 标记块（含 theme.json 与全部 files/preview 规则）。不要手写路径中间的 `*`。
+
 ---
 
 ## 4. 部署 A：Cloudflare Pages（免费、不绑卡，当前采用）
@@ -172,9 +267,9 @@ clock/c3/history/2026121202.json
 
 | 文件 | 作用 |
 |---|---|
-| `public/_headers` | manifest 与 versions → `no-store`、`application/json; charset=utf-8`；固件 → `immutable`、`application/octet-stream` |
+| `public/_headers` | manifest 与 versions → `no-store`、`application/json; charset=utf-8`；主题 `index.json`/`theme.json` → `no-store`；主题资源 → `max-age=86400` + 正确 Content-Type；固件 → `immutable`、`application/octet-stream` |
 | `functions/_middleware.js` 的 `/clock*` 分支 | 不存在的路径返回 **404 JSON**（本站默认会回退成 200 的 index.html，实测 `/deep/random/nope.bin` 也是 200 HTML） |
-| `public/clock/`、`public/clock-staging/` | 固件和 manifest 的实际存放目录 |
+| `public/clock/`、`public/clock-staging/` | 固件和 manifest 的实际存放目录；`public/clock/themes/` 放主题（仅生产） |
 
 发布三步：
 
@@ -192,11 +287,30 @@ cd docs\ota
 # 3) 同样命令把 -Env 换成 prod
 ```
 
+发布/更新主题（仅生产，不用 `-Env`）：
+
+```powershell
+cd docs\ota
+
+# 1) 预览：校验 theme.json/每个资源，打印 index 与 _headers 块，不写仓库
+.\publish-theme.ps1 -ThemeDir E:\themes\my-theme -DryRun
+
+# 2) 发布：复制到 public/clock/themes/<id>/、合并 index.json、更新 _headers、本地 commit
+#    默认接着 git push origin HEAD；加 -NoPush 只本地提交
+.\publish-theme.ps1 -ThemeDir E:\themes\my-theme -NoPush
+
+# 3) 等 Pages 部署后校验（包含主题；不联网只用 -Local -Env prod）
+.\verify.ps1 -Env prod -Device s3
+```
+
+- 主题目录结构：源目录下放 `theme.json`、`preview.jpg`、`wallpaper.rgb565`（以及 `files[]` 里其余文件）；`-Id` 可省略，默认取 `theme.json` 的 `id`（若给出必须一致）。
+- `publish-theme.ps1` 做的事：校验 `theme.json`（≤4096B、无 BOM、必填字段、palette 12 色、wallpaper 320x240/153600B、每个 files 存在且 size/sha256 一致、preview 为 JPEG）→ 读旧 `index.json`（保留其他主题、同 id 原地替换、新 id 追加）→ 备份旧 index 到 `docs/ota/backups/themes/index-<时间>.json` → 重建 `public/clock/themes/<id>/` 并复制文件 → 写 `index.json`（重算 theme.json 的实际 size/sha256）与 `public/_headers` 标记块 → 自检 → `git add` 主题目录/`index.json`/`_headers` → `git commit`（`theme: publish <id> <version>`）+ 默认 `git push`（`-NoPush` 不推）。
+
 `publish-pages.ps1` 做的事：校验固件（空文件/超 25MiB 直接拒绝）→ 算 SHA-256 → `-Group` 校验（必须在 `ota.config.json` 的 groups 中）→ 按契约字段顺序生成 manifest 并自检 → 读旧 `versions.json`，保留历史 release、同 build 替换、插入本次条目、按 groups 顺序 + build 降序排序 → 核对所有被引用的历史 `.bin` 存在且 size/sha256 一致 → 备份旧 manifest 与旧 versions.json → 写 `manifest.json`、`versions.json` 并拷入固件 → `keepBuilds=0` 保留全部 `.bin` → `git add` 固件/manifest/versions → `git commit`（消息含 `[group]`）+ `git push`（可用 `-NoPush`）。`-DryRun` 只打印将生成的 manifest 与 versions.json，**不改仓库**。
 
 **原子性与回滚**：Pages 新部署就绪前的请求全部由旧部署应答，不会出现"manifest 已指向新固件、固件还没传上去"的中间态。回滚 = `git revert <发布提交>` 再 push，或把 `backups/` 里的旧 manifest 拷回 `public/` 重发。
 
-**已知局限**：单文件 25MiB（固件 2.4MB，没问题）；固件进 git（全部历史 build 约 2MB × N，当前 S3 3 个 + C3 5 个）；每次发布整站构建 1~2 分钟。要绕开这些再升级到 R2（§4b，但 R2 脚本未适配多版本）。
+**已知局限**：单文件 25MiB（固件 2.4MB，没问题）；固件进 git（全部历史 build 约 2MB × N，当前 S3 3 个 + C3 5 个）；每次发布整站构建 1~2 分钟。要绕开这些再升级到 R2（§4b，但 R2 脚本未适配多版本，主题中心也不支持 R2）。
 
 ---
 
@@ -438,12 +552,21 @@ curl -sS -r 0-255 -o /dev/null -w '%{http_code} %{size_download}\n' \
 curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
   $B/s3/firmware/0000000000.bin    # 期望 404 application/json
 
+# 主题中心（只有生产 /clock/themes 有）
+curl -sSI https://givera.qzz.io/clock/themes/index.json | grep -Ei 'HTTP/|cache-control|cf-cache-status|content-type'
+curl -sS  https://givera.qzz.io/clock/themes/index.json | python3 -m json.tool
+curl -sSI https://givera.qzz.io/clock/themes/cool-blue/theme.json | grep -Ei 'HTTP/|cache-control|content-type'
+curl -sSI https://givera.qzz.io/clock/themes/cool-blue/wallpaper.rgb565 | grep -Ei 'HTTP/|cache-control|content-type|content-length'
+curl -sSI https://givera.qzz.io/clock/themes/cool-blue/preview.jpg | grep -Ei 'HTTP/|cache-control|content-type'
+
 # 证书链
 openssl s_client -connect givera.qzz.io:443 -servername givera.qzz.io -showcerts </dev/null 2>/dev/null | openssl x509 -noout -issuer -subject -dates
 ```
 
 Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
-（prod 换 `-Env prod`；只查域名 + 证书链 + 根 CA 用 `-CertOnly`；不联网校验仓库里的 manifest/versions/所有 .bin/`_headers` 用 `-Local -Env prod`）。
+（prod 换 `-Env prod`；只查域名 + 证书链 + 根 CA 用 `-CertOnly`；不联网校验仓库里的 manifest/versions/所有 .bin/`_headers`/主题用 `-Local -Env prod`）。
+
+主题只在生产校验：`-Env prod` 会自动加查 `themes/index.json`、每个 `theme.json` 与全部资源/preview；`-Env staging` 会提示跳过；只想跑固件检查时加 `-SkipThemes`（`-Local -Env prod -SkipThemes` 也可）。
 
 
 ---
@@ -474,6 +597,9 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 - [ ] versions.json 为 200 / json / no-store / 非 HIT，分组与排序合法
 - [ ] versions.json 每个 release 的 .bin 可下载且 size/sha256 匹配，manifest 的 build 在 releases 中
 - [ ] 旧 build 仍可下载（抽查倒数第 2 个）
+- [ ] `themes/index.json` 为 200 / json / no-store / 非 HIT；每个 `theme.json` ≤4096B，size/sha256 与 index 一致
+- [ ] 主题资源（`wallpaper.rgb565`、`preview.jpg` 等）200、Content-Type 正确、可缓存、无压缩，size/sha256 匹配
+- [ ] `_headers` 的 `/clock/themes/index.json` 与每个 `# >>> theme: <id> >>>` 标记块存在且规则正确
 - [ ] 证书监控/OTA 成功率监控已挂
 
 ---
@@ -507,8 +633,9 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 - 不改 `<device>/manifest.json` 的 11 个字段、顺序和含义；不要手改 manifest/versions，一律用 `docs/ota/publish-pages.ps1`。
 - 不删除或覆盖已发布的 `.bin`；保持 `keepBuilds=0`（历史版本全部可下载）。下线坏版本通过把它的 release 归到 `archive` 分组/改展示实现，`.bin` 仍留在 `versions.json` 里，不要从 releases 里删 build。
 - 不删 `public/_headers` 里 versions.json 的 `no-store` 规则；不写路径中间带 `*` 的 `_headers` 规则（Pages 实测不可靠）。
+- 不手改 `public/clock/themes/index.json`、`theme.json`、`public/_headers` 的主题块，也不要把主题放进 `public/clock-staging/`；发布主题一律用 `docs/ota/publish-theme.ps1`（会重算 index 的 size/sha256 并维护 _headers 标记块）。
 - 不覆盖 `public/clock/` 与 `public/clock-staging/` 下未在本次发布范围内的文件；不在 prod 上放探测文件；不跳过 `verify.ps1` 直接推生产。
-- 保留 `.ps1` 的 **UTF-8 BOM**（Windows PowerShell 5.1 无 BOM 会把中文读成乱码导致语法错误）；JSON/MD 用 UTF-8 无 BOM。
+- 保留 `.ps1` 的 **UTF-8 BOM**（Windows PowerShell 5.1 无 BOM 会把中文读成乱码导致语法错误）；JSON/MD/_headers 用 UTF-8 无 BOM。
 
 **发新固件（每次照做）**
 1. 确认固件 AI 给的 `firmware.bin`、`build`（必须大于当前 manifest.build）、`version`、`sig`（Mode A，base64 DER）、`notes`、分组（`stable`/`testing`/`archive`，临时测试版用 `testing`）。
@@ -517,20 +644,27 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 4. Pages 自动部署 1~2 分钟后运行 `.\verify.ps1 -Env staging -Device <s3|c3>`；全绿后再用 `-Env prod` 同样发布并验证。
 5. 发布后 `git status` 确认仅 OTA 相关文件；把 commit、校验结果、URL 回执给用户/固件 AI。
 
+**发布/更新主题（仅生产）**
+1. 主题源目录里准备 `theme.json`（`id` 小写字母/数字/连字符、`version`、`name`、`description`、12 色 palette、`wallpaper` 320x240/rgb565le/153600B、`files[]` 引用 `themes/<id>/wallpaper.rgb565` 等）、`preview.jpg`、`wallpaper.rgb565` 及 `files[]` 的所有文件。
+2. 先预览：`.\publish-theme.ps1 -ThemeDir <path> -DryRun`，确认 index 条目与 `_headers` 块；`-Id` 可显式指定（必须与 `theme.json.id` 一致）。
+3. 去掉 `-DryRun` 发布（默认 local commit + `git push origin HEAD`；想先审阅加 `-NoPush`）。同 id 发布是**替换**该主题（原地保留在 index 位置），不同 id 追加。
+4. Pages 部署 1~2 分钟后运行 `.\verify.ps1 -Env prod -Device s3`；全绿后 `git status` 确认只含主题相关文件。
+
 **手动校验（不联网，提交前必跑）**
 ```powershell
 .\verify.ps1 -Local -Env prod -Device s3
 .\verify.ps1 -Local -Env prod -Device c3
 ```
-它会检查本地 manifest/versions 结构、排序、分组、每个 release 的 `.bin` 存在与 size/sha256、`_headers` 的 no-store、manifest.build 在 releases 中。需要联网的完整验收用不带 `-Local` 的命令。
+它会检查本地 manifest/versions 结构、排序、分组、每个 release 的 `.bin` 存在与 size/sha256、`_headers` 的 no-store、manifest.build 在 releases 中；生产下还检查 `themes/index.json`、每个 `theme.json`（≤4096B、size/sha256、字段）、全部资源与 `preview.jpg` 的 size/sha256/JPEG、`_headers` 的 themes 规则（`-SkipThemes` 可跳过主题检查）。需要联网的完整验收用不带 `-Local` 的命令。
 
 **新增/调整分组**
 - 改 `docs/ota/ota.config.json` 的 `groups`（顺序即展示顺序，id 用小写英文），并同步更新 `public/clock*/<device>/versions.json` 里已有 release 的 `group`/`group_name`（或用 `-GroupName` 临时覆盖某组显示名，脚本会同步该组所有条目）。改完跑 `verify.ps1 -Local`。
 - 新增设备类型时需同时改 `ota.config.json`、`publish-pages.ps1` 的 device 校验、`verify.ps1` 的 device 枚举、`functions/_middleware.js` 的路径覆盖与 `public/_headers`。
 
 **回滚**
-- 单次发布回滚：`git revert <发布提交>` 再 push（Pages 原子部署），或把 `docs/ota/backups/<env>/<device>/` 里旧 manifest/versions 拷回 `public/` 重发并提交。
+- 单次固件发布回滚：`git revert <发布提交>` 再 push（Pages 原子部署），或把 `docs/ota/backups/<env>/<device>/` 里旧 manifest/versions 拷回 `public/` 重发并提交。
 - 只调分组/下架某版本：用脚本同 build 重新发布登记一次（同 build 替换条目），不要删除 `.bin`。
+- 主题回滚：把 `docs/ota/backups/themes/index-<时间>.json` 拷回 `public/clock/themes/index.json`，并恢复 `public/clock/themes/<id>/` 与 `public/_headers` 对应标记块到上一个提交，再 commit + push；或直接 `git revert <主题发布提交>`。
 
 ---
 
@@ -540,3 +674,6 @@ Windows 一条命令全测：`.\verify.ps1 -Env staging -Device s3`
 17. **只改 manifest 不改 versions.json**：设备列表里找不到当前 build，`verify.ps1` 会失败。必须用 `publish-pages.ps1` 成对更新；`manifest.build` 必须在 `releases` 中且 size/sha256/sig/url/version 完全一致。
 18. **删掉历史 .bin**：`versions.json` 里仍引用它时，设备选到该版本下载 404。发布脚本发布前会逐个核对被引用 .bin 的存在与 size/sha256，缺了会拒绝发布——先 `git show <commit>:<path>` 恢复，再发布。
 19. **手改 versions.json 的排序/group_name**：设备按 groups 顺序 + build 降序展示，`verify.ps1` 严格校验排序、同 build 唯一、`group_name` 与 groups 中 name 一致。改动请走脚本或改完立刻跑 `verify.ps1 -Local`。
+20. **主题资源被当成 `text/plain` 或没缓存**：`_headers` 必须显式给 `wallpaper.rgb565` 等 `application/octet-stream`、`preview.jpg` `image/jpeg` 且 `Cache-Control: public, max-age=86400`；`publish-theme.ps1` 会自动写 `# >>> theme: <id> >>>` 块，别手工删改标记。
+21. **theme.json 改完忘了同步 index 的 size/sha256**：设备先拿 index 的 size/sha 校验再解析。发布/修改主题必须走 `publish-theme.ps1`（重算实际字节哈希），并确保 `theme.json` 是 UTF-8 **无 BOM**、≤4096 字节；改完跑 `verify.ps1 -Local -Env prod`。
+22. **把主题当固件放进 staging 或写错基址**：主题契约固定只有生产 `https://givera.qzz.io/clock/themes/...`，staging 不提供；`verify.ps1 -Env staging` 会跳过主题检查，不要为了“变绿”去手工加 staging 主题文件。

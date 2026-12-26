@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "device": "s3",
+  "updated_at": "2026-12-26T10:51:52Z",
+  "themes": [
+    {
+      "id": "cool-blue",
+      "name": "冷蓝深空",
+      "version": "1.0.0",
+      "description": "冷酷深空蓝主题",
+      "manifest": "themes/cool-blue/theme.json",
+      "preview": "themes/cool-blue/preview.jpg",
+      "size": 1091,
+      "sha256": "70ae57109c58931d55c22cd214d5299f17e5248e5f537b1dda977fad77663fd4",
+      "updated_at": "2026-12-26T10:51:52Z"
+    }
+  ]
+}
